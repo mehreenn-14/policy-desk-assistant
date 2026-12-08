@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
@@ -9,6 +10,8 @@ from typing import Any
 
 import httpx
 import streamlit as st
+
+logger = logging.getLogger(__name__)
 
 # Ensure project root is importable when launched via `streamlit run app/frontend/streamlit_app.py`
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -181,6 +184,7 @@ def ask_backend_policy(
     backend_url: str,
     question: str,
     history: list[dict[str, str]],
+    timeout_seconds: float = 180.0,
 ) -> dict[str, Any]:
     """Send a policy question and session history to the FastAPI /api/chat/ask endpoint."""
     url = f"{backend_url.rstrip('/')}/api/chat/ask"
@@ -189,20 +193,51 @@ def ask_backend_policy(
         "history": history,
     }
     try:
-        response = httpx.post(url, json=payload, timeout=45.0)
+        response = httpx.post(url, json=payload, timeout=timeout_seconds)
         response.raise_for_status()
         data = response.json()
         if isinstance(data, dict) and {"answer", "sources", "confidence", "escalate_to_human"} <= set(data.keys()):
             return data
-    except (httpx.HTTPError, ValueError):
-        pass
+        logger.warning("Unexpected JSON structure returned by %s", url)
+        error_message = (
+            "The Policy Desk backend returned an unexpected response format. "
+            "Please try again or contact Northfield Institute Student Policy Services."
+        )
+    except httpx.TimeoutException:
+        logger.warning(
+            "Timed out after %.1fs waiting for backend response from %s",
+            timeout_seconds,
+            url,
+        )
+        error_message = (
+            f"The Policy Desk backend took longer than {int(timeout_seconds)} seconds to respond. "
+            "The AI model may be experiencing high latency. Please try again in a moment "
+            "or contact Northfield Institute Student Policy Services."
+        )
+    except httpx.ConnectError:
+        logger.warning("Could not connect to FastAPI backend at %s", url)
+        error_message = (
+            f"Could not connect to the Policy Desk backend at {backend_url}. "
+            "Please verify the FastAPI server is running or contact "
+            "Northfield Institute Student Policy Services."
+        )
+    except httpx.HTTPStatusError as exc:
+        status_code = exc.response.status_code
+        logger.warning("Backend %s returned HTTP %s", url, status_code)
+        error_message = (
+            f"The Policy Desk backend returned an error (HTTP {status_code}). "
+            "Please check the backend terminal logs or contact "
+            "Northfield Institute Student Policy Services."
+        )
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Frontend request to %s failed (%s)", url, type(exc).__name__)
+        error_message = (
+            "An unexpected communication error occurred while contacting the Policy Desk "
+            "backend. Please try again or contact Northfield Institute Student Policy Services."
+        )
 
     return {
-        "answer": (
-            "The Policy Desk backend service could not be reached or returned an "
-            "unexpected error. Please verify the FastAPI server is running or contact "
-            "Northfield Institute Student Policy Services."
-        ),
+        "answer": error_message,
         "sources": [],
         "confidence": "low",
         "escalate_to_human": True,
@@ -386,7 +421,12 @@ def render_app() -> None:
 
         with st.chat_message("assistant"):
             with st.spinner("Checking public policies and generating response..."):
-                result = ask_backend_policy(backend_url, cleaned_prompt, prior_history)
+                result = ask_backend_policy(
+                    backend_url,
+                    cleaned_prompt,
+                    prior_history,
+                    timeout_seconds=settings.backend_request_timeout_seconds,
+                )
             assistant_entry = {
                 "role": "assistant",
                 "content": result["answer"],

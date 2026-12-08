@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from datetime import date
+import logging
+import re
+import time
 
 from app.core.config import Settings, get_settings
 from app.services.context import (
@@ -24,6 +27,35 @@ from app.services.response_validation import (
     validate_policy_response,
 )
 from app.services.retrieval import PolicyRetrievalEngine, PublicKnowledgeBaseError
+
+logger = logging.getLogger(__name__)
+
+_PURE_GREETING_RE = re.compile(
+    r"^(?:hi|hello|hey|greetings|good\s+(?:morning|afternoon|evening))"
+    r"(?:[\s,!.\-]+(?:there|policy\s+desk|assistant))?[\s!.]*$",
+    flags=re.IGNORECASE,
+)
+
+
+def is_simple_greeting(text: str) -> bool:
+    """Return True only when the entire user input is an ordinary greeting."""
+    return bool(_PURE_GREETING_RE.match(text.strip()))
+
+
+def build_greeting_response(institution_name: str = "Northfield Institute") -> PolicyAssistantResponse:
+    """Return a deterministic, in-scope greeting without inventing citations."""
+    return PolicyAssistantResponse(
+        answer=(
+            f"Hello! I am the {institution_name} Policy Desk Assistant. "
+            "I can help answer questions about public institutional policies such as "
+            "admissions, attendance, assessments, late submissions, tuition and refunds, "
+            "student leave, academic appeals, and student conduct. "
+            "What policy question can I help you with today?"
+        ),
+        sources=[],
+        confidence="high",
+        escalate_to_human=False,
+    )
 
 
 class PolicyAssistantService:
@@ -63,16 +95,27 @@ class PolicyAssistantService:
         reference_date: date | None = None,
     ) -> PolicyAssistantResponse:
         """Process a student policy question and return a validated four-field response."""
+        started = time.perf_counter()
         cleaned_question = question.strip()
         if not cleaned_question:
+            logger.info("chat_outcome category=empty_question escalate=True")
             return build_safe_fallback_response(
                 "Please enter a specific question about Northfield Institute policies."
             )
 
+        # Handle pure conversational greetings deterministically without calling Gemini.
+        if is_simple_greeting(cleaned_question):
+            logger.info("chat_outcome category=greeting escalate=False")
+            return build_greeting_response(self._settings.institution_name)
+
         # 1. Retrieve relevant public policy passages using the Phase 3 engine.
         try:
             engine = self._get_retrieval_engine()
-        except PublicKnowledgeBaseError:
+        except PublicKnowledgeBaseError as exc:
+            logger.error(
+                "chat_outcome category=kb_unavailable error_type=%s escalate=True",
+                type(exc).__name__,
+            )
             return build_safe_fallback_response(
                 "The public policy knowledge base is currently unavailable. "
                 "Please contact Northfield Institute Student Policy Services for assistance."
@@ -92,6 +135,7 @@ class PolicyAssistantService:
                 history=history,
             )
         except ContextBudgetExceededError:
+            logger.warning("chat_outcome category=budget_exceeded escalate=True")
             return build_safe_fallback_response(
                 "Your question is too long to fit safely within the assistant's "
                 "configured context budget. Please shorten your question or contact "
@@ -105,13 +149,22 @@ class PolicyAssistantService:
                 user_payload=assembled.user_payload,
                 response_schema=get_response_json_schema(),
             )
-        except LLMConfigurationError:
+        except LLMConfigurationError as exc:
+            logger.error(
+                "chat_outcome category=llm_configuration_error error_type=%s escalate=True",
+                type(exc).__name__,
+            )
             return build_safe_fallback_response(
                 "The AI policy assistant is not currently configured with a valid "
                 "Gemini API key. Please contact an administrator or Northfield "
                 "Institute Student Policy Services for assistance."
             )
-        except LLMProviderError:
+        except LLMProviderError as exc:
+            logger.error(
+                "chat_outcome category=llm_provider_error error_type=%s elapsed_s=%.2f escalate=True",
+                type(exc).__name__,
+                time.perf_counter() - started,
+            )
             return build_safe_fallback_response(
                 "The AI policy assistant encountered a temporary provider error and "
                 "could not generate a verified answer. Please try again later or "
@@ -120,10 +173,23 @@ class PolicyAssistantService:
 
         # 4. Strictly validate the four-field Option A JSON response.
         try:
-            return validate_policy_response(raw_output)
-        except ResponseValidationError:
+            validated = validate_policy_response(raw_output)
+        except ResponseValidationError as exc:
+            logger.warning(
+                "chat_outcome category=response_validation_error error_type=%s escalate=True",
+                type(exc).__name__,
+            )
             return build_safe_fallback_response(
                 "The assistant returned an improperly formatted response that could "
                 "not be verified against policy standards. Please contact Northfield "
                 "Institute Student Policy Services for human assistance."
             )
+
+        logger.info(
+            "chat_outcome category=answered retrieval_status=%s confidence=%s escalate=%s elapsed_s=%.2f",
+            retrieval_result.status.value,
+            validated.confidence,
+            validated.escalate_to_human,
+            time.perf_counter() - started,
+        )
+        return validated

@@ -249,6 +249,7 @@ def test_gemini_service_successful_mock_call_uses_interactions_api_and_structure
     assert call_kwargs["response_format"]["type"] == "text"
     assert call_kwargs["response_format"]["mime_type"] == "application/json"
     assert call_kwargs["response_format"]["schema"] == get_response_json_schema()
+    assert call_kwargs["generation_config"]["thinking_level"] == "low"
 
 
 def test_gemini_service_provider_error_handling_and_secret_scrubbing() -> None:
@@ -732,3 +733,124 @@ def test_fastapi_chat_ask_endpoint_returns_exact_four_field_schema() -> None:
     assert 'document_id="POL-REF-005"' not in mock_provider.last_user_payload
     assert "superseded_documents: POL-REF-005" in mock_provider.last_user_payload
     assert "INT-DIR-001" not in mock_provider.last_user_payload
+
+
+# ---------------------------------------------------------------------------
+# 5. Regression Tests: Greetings, No-Relevant-Policy, and Frontend Error Handling
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("greeting", ["hi", "Hello!", "good morning", "Hey there!"])
+def test_pure_greeting_handled_deterministically_without_llm_call(greeting: str) -> None:
+    """Pure greetings should return a safe, in-scope 4-field welcome without calling Gemini."""
+    failing_provider = _RecordingMockProvider(
+        RuntimeError("Gemini should not be called for pure greetings")
+    )
+    assistant = PolicyAssistantService(
+        settings=Settings(_env_file=None),
+        llm_provider=failing_provider,
+    )
+
+    result = assistant.answer_question(greeting)
+    dumped = result.model_dump()
+    assert set(dumped.keys()) == {
+        "answer",
+        "sources",
+        "confidence",
+        "escalate_to_human",
+    }
+    assert "Northfield Institute" in result.answer
+    assert result.sources == []
+    assert result.confidence == "high"
+    assert result.escalate_to_human is False
+    assert failing_provider.last_user_payload is None
+
+
+def test_greeting_combined_with_policy_question_still_uses_retrieval_and_llm() -> None:
+    """A greeting followed by an actual question must go through retrieval and the LLM."""
+    mock_provider = _RecordingMockProvider(
+        json.dumps(
+            {
+                "answer": "Minimum attendance is 80% per course.",
+                "sources": [{"document": "Attendance Policy", "section": "2.1"}],
+                "confidence": "high",
+                "escalate_to_human": False,
+            }
+        )
+    )
+    assistant = PolicyAssistantService(
+        settings=Settings(_env_file=None),
+        llm_provider=mock_provider,
+    )
+
+    result = assistant.answer_question(
+        "Hi, what is the minimum attendance requirement?",
+        reference_date=date(2026, 1, 15),
+    )
+    assert mock_provider.last_user_payload is not None
+    assert 'document_id="POL-ATT-002"' in mock_provider.last_user_payload
+    assert result.sources[0].document == "Attendance Policy"
+
+
+def test_no_relevant_policy_result_passes_empty_context_and_returns_valid_json() -> None:
+    """Out-of-scope policy questions should pass no_relevant_source cleanly and cite nothing."""
+    mock_provider = _RecordingMockProvider(
+        json.dumps(
+            {
+                "answer": "The available Northfield Institute policy documents do not cover cafeteria menu hours.",
+                "sources": [],
+                "confidence": "low",
+                "escalate_to_human": True,
+            }
+        )
+    )
+    assistant = PolicyAssistantService(
+        settings=Settings(_env_file=None),
+        llm_provider=mock_provider,
+    )
+
+    result = assistant.answer_question(
+        "Does the cafeteria serve vegan pizza on Tuesdays?",
+        reference_date=date(2026, 1, 15),
+    )
+    assert mock_provider.last_user_payload is not None
+    assert "<no_passages_included>" in mock_provider.last_user_payload
+    assert result.sources == []
+    assert result.confidence == "low"
+    assert result.escalate_to_human is True
+
+
+def test_frontend_ask_backend_policy_distinguishes_timeout_connect_and_http_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Frontend helper must distinguish timeouts, connection errors, and HTTP status errors."""
+    import httpx
+    from app.frontend.streamlit_app import ask_backend_policy
+
+    def raise_timeout(*args: Any, **kwargs: Any) -> Any:
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(httpx, "post", raise_timeout)
+    timeout_resp = ask_backend_policy("http://127.0.0.1:8000", "hi", [], timeout_seconds=180.0)
+    assert "180 seconds" in timeout_resp["answer"]
+    assert timeout_resp["escalate_to_human"] is True
+    assert timeout_resp["sources"] == []
+
+    def raise_connect(*args: Any, **kwargs: Any) -> Any:
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(httpx, "post", raise_connect)
+    connect_resp = ask_backend_policy("http://127.0.0.1:8000", "hi", [], timeout_seconds=180.0)
+    assert "Could not connect" in connect_resp["answer"]
+    assert connect_resp["escalate_to_human"] is True
+
+    def raise_http_500(*args: Any, **kwargs: Any) -> Any:
+        req = httpx.Request("POST", "http://127.0.0.1:8000/api/chat/ask")
+        resp = httpx.Response(500, request=req)
+        raise httpx.HTTPStatusError("server error", request=req, response=resp)
+
+    monkeypatch.setattr(httpx, "post", raise_http_500)
+    http_resp = ask_backend_policy("http://127.0.0.1:8000", "hi", [], timeout_seconds=180.0)
+    assert "HTTP 500" in http_resp["answer"]
+    assert http_resp["escalate_to_human"] is True
+

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+import logging
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
@@ -12,6 +13,7 @@ from app.services.assistant import PolicyAssistantService
 from app.services.context import ConversationMessage
 from app.services.response_validation import PolicyAssistantResponse
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 
@@ -54,6 +56,7 @@ def ask_policy_question(
     assistant: PolicyAssistantService = Depends(get_assistant_service),
 ) -> PolicyAssistantResponse:
     """Answer a student policy question using retrieval, context engineering, and Gemini."""
+    logger.info("POST /api/chat/ask received (history_turns=%d)", len(payload.history))
     return assistant.answer_question(
         question=payload.question,
         history=payload.history,

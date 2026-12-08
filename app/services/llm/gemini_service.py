@@ -113,6 +113,7 @@ class GeminiService:
                 },
                 generation_config={
                     "temperature": 0.1,
+                    "thinking_level": "low",
                 },
             )
         except genai_errors.APIError as exc:

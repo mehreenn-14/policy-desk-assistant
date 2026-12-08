@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     backend_host: str = Field(default="127.0.0.1")
     backend_port: int = Field(default=8000, ge=1, le=65535)
     backend_url: str = Field(default="http://127.0.0.1:8000")
+    backend_request_timeout_seconds: float = Field(default=180.0, ge=5.0, le=600.0)
     streamlit_port: int = Field(default=8501, ge=1, le=65535)
 
     context_token_budget: int = Field(default=4000, ge=256)
