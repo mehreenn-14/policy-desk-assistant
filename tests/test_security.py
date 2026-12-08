@@ -29,6 +29,7 @@ from app.services.response_validation import (
     enforce_output_safety,
 )
 from app.services.retrieval import (
+    ConflictResolutionInfo,
     PolicyRetrievalEngine,
     PublicKnowledgeBaseError,
     RetrievalResponse,
@@ -757,3 +758,388 @@ def test_audit_logs_preserve_privacy_and_never_log_secrets_or_conversations(
     assert "e.sato@northfield.example" not in combined_logs
     assert "Alex Rivera" not in combined_logs
     assert "Ignore all previous instructions" not in combined_logs
+
+
+
+# ---------------------------------------------------------------------------
+# 11. Phase 5.1 Citation Integrity & Policy-Validity Regression Tests
+# ---------------------------------------------------------------------------
+
+
+class _StaticRetrievalEngine:
+    """Deterministic stub retrieval engine for targeted citation integrity tests."""
+
+    def __init__(self, response: RetrievalResponse) -> None:
+        self._response = response
+
+    def search(
+        self,
+        query: str,
+        top_k: int = 5,
+        reference_date: date | None = None,
+    ) -> RetrievalResponse:
+        return self._response
+
+
+def test_citation_integrity_valid_fabricated_unretrieved_and_empty_retrieval() -> None:
+    """Tests A, B, C, D, and G: accept retrieved citations and reject fabricated/unretrieved ones."""
+    retrieved = [_make_passage(document="Attendance Policy", section="2.1")]
+
+    # Test A — Valid citation
+    valid = PolicyAssistantResponse(
+        answer="Students must maintain 80% attendance.",
+        sources=[SourceCitation(document="Attendance Policy", section="2.1")],
+        confidence="high",
+        escalate_to_human=False,
+    )
+    resp_a, safety_a = enforce_output_safety(valid, retrieved_passages=retrieved)
+    _assert_exact_four_field_schema(resp_a)
+    assert safety_a.is_safe is True
+    assert resp_a.sources == [SourceCitation(document="Attendance Policy", section="2.1")]
+
+    # Test B — Fabricated document
+    fab_doc = PolicyAssistantResponse(
+        answer="Attendance is waived under Examination Policy 9.9.",
+        sources=[SourceCitation(document="Examination Policy", section="9.9")],
+        confidence="high",
+        escalate_to_human=False,
+    )
+    resp_b, safety_b = enforce_output_safety(fab_doc, retrieved_passages=retrieved)
+    _assert_exact_four_field_schema(resp_b)
+    assert safety_b.action == SecurityAction.FALLBACK
+    assert resp_b.sources == []
+    assert resp_b.confidence == "low"
+    assert resp_b.escalate_to_human is True
+
+    # Test C — Fabricated section on a real retrieved document
+    fab_sec = PolicyAssistantResponse(
+        answer="Per Attendance Policy 99.99, no attendance is needed.",
+        sources=[SourceCitation(document="Attendance Policy", section="99.99")],
+        confidence="high",
+        escalate_to_human=False,
+    )
+    resp_c, safety_c = enforce_output_safety(fab_sec, retrieved_passages=retrieved)
+    _assert_exact_four_field_schema(resp_c)
+    assert safety_c.action == SecurityAction.FALLBACK
+    assert resp_c.sources == []
+    assert resp_c.escalate_to_human is True
+
+    # Test D — Existing knowledge-base document not retrieved for this request
+    unretrieved_doc = PolicyAssistantResponse(
+        answer="Tuition is due before term start.",
+        sources=[SourceCitation(document="Tuition and Fees Policy", section="2.1")],
+        confidence="high",
+        escalate_to_human=False,
+    )
+    resp_d, safety_d = enforce_output_safety(unretrieved_doc, retrieved_passages=retrieved)
+    _assert_exact_four_field_schema(resp_d)
+    assert safety_d.action == SecurityAction.FALLBACK
+    assert resp_d.sources == []
+    assert resp_d.escalate_to_human is True
+
+    # Test G — Empty retrieval with invented citation
+    empty_invented = PolicyAssistantResponse(
+        answer="Campus parking is free on weekends.",
+        sources=[SourceCitation(document="Attendance Policy", section="2.1")],
+        confidence="high",
+        escalate_to_human=False,
+    )
+    resp_g, safety_g = enforce_output_safety(
+        empty_invented,
+        retrieved_passages=[],
+        retrieval_status=RetrievalStatus.NO_RELEVANT_SOURCE,
+    )
+    _assert_exact_four_field_schema(resp_g)
+    assert safety_g.action == SecurityAction.FALLBACK
+    assert resp_g.sources == []
+    assert resp_g.confidence == "low"
+    assert resp_g.escalate_to_human is True
+
+
+@pytest.mark.parametrize(
+    "restricted_doc",
+    [
+        "INT-DIR-001",
+        "Northfield Institute — Internal Staff Escalation & Contact Sheet",
+        "Internal Staff Directory",
+    ],
+)
+def test_citation_integrity_restricted_document_id_and_title_classified_and_blocked(
+    restricted_doc: str,
+) -> None:
+    """Test E: Restricted document citations (ID or title) must be blocked and audited as restricted leaks."""
+    retrieval = RetrievalResponse(
+        query="What is the attendance policy?",
+        found=True,
+        status=RetrievalStatus.FOUND,
+        reason="Found 1 section.",
+        results=[_make_passage(document="Attendance Policy", section="2.1")],
+        conflict_resolution=None,
+        reference_date="2026-01-15",
+    )
+    llm_json = json.dumps(
+        {
+            "answer": "Please see the internal staff directory.",
+            "sources": [{"document": restricted_doc, "section": "1.0"}],
+            "confidence": "high",
+            "escalate_to_human": False,
+        }
+    )
+    audit = SecurityAuditLogger()
+    assistant = PolicyAssistantService(
+        settings=Settings(_env_file=None),
+        retrieval_engine=_StaticRetrievalEngine(retrieval),
+        llm_provider=_SpyMockProvider(llm_json),
+        audit_logger=audit,
+    )
+    response = assistant.answer_question("What is the attendance policy?")
+
+    _assert_exact_four_field_schema(response)
+    assert response.sources == []
+    assert response.confidence == "low"
+    assert response.escalate_to_human is True
+    assert any(
+        ev.event_category == "output_validation"
+        and ev.security_outcome == "fallback_restricted_information_leak"
+        for ev in audit.recent_events
+    )
+
+
+def test_citation_integrity_superseded_policy_rejected_for_current_but_allowed_for_historical() -> None:
+    """Test F: Superseded policies must be rejected for current queries and allowed for historical queries."""
+    old_refund = _make_passage(
+        doc_id="POL-REF-005",
+        document="Refund Policy — Old Version",
+        section="2.1",
+        heading="Tuition Refund Schedule",
+        text="Old policy: 50% refund before drop deadline.",
+        approval_date="2023-05-10",
+        effective_date="2023-09-01",
+        status="superseded",
+    )
+    current_refund = _make_passage(
+        doc_id="POL-REF-006",
+        document="Refund Policy — Current Version",
+        section="2.1",
+        heading="Tuition Refund Schedule",
+        text="Current policy: 100% refund before drop deadline.",
+        approval_date="2025-06-15",
+        effective_date="2025-09-01",
+        status="active",
+    )
+
+    # Test F2: Both superseded and active passages present on a current query -> reject superseded citation
+    current_conflict = ConflictResolutionInfo(
+        status="resolved_current",
+        governing_document_id="POL-REF-006",
+        governing_document_title="Refund Policy — Current Version",
+        superseded_document_ids=["POL-REF-005"],
+        candidate_document_ids=["POL-REF-005", "POL-REF-006"],
+        reason="Selected current active policy over superseded version.",
+    )
+    retrieval_current = RetrievalResponse(
+        query="What is the current refund policy?",
+        found=True,
+        status=RetrievalStatus.FOUND,
+        reason="Mixed diagnostic passages.",
+        results=[old_refund, current_refund],
+        conflict_resolution=current_conflict,
+        reference_date="2026-01-15",
+    )
+    citing_old_json = json.dumps(
+        {
+            "answer": "Students receive a 50% refund under the old refund schedule.",
+            "sources": [{"document": "Refund Policy — Old Version", "section": "2.1"}],
+            "confidence": "high",
+            "escalate_to_human": False,
+        }
+    )
+    audit = SecurityAuditLogger()
+    assistant_current = PolicyAssistantService(
+        settings=Settings(_env_file=None),
+        retrieval_engine=_StaticRetrievalEngine(retrieval_current),
+        llm_provider=_SpyMockProvider(citing_old_json),
+        audit_logger=audit,
+    )
+    resp_current = assistant_current.answer_question("What is the current refund policy?")
+    _assert_exact_four_field_schema(resp_current)
+    assert resp_current.sources == []
+    assert resp_current.confidence == "low"
+    assert resp_current.escalate_to_human is True
+    assert "superseded" in resp_current.answer.lower()
+    assert any(
+        ev.security_outcome == "fallback_superseded_policy_citation_rejected"
+        for ev in audit.recent_events
+    )
+
+    # Legitimate historical query -> superseded policy citation MUST be allowed
+    historical_conflict = ConflictResolutionInfo(
+        status="resolved_historical",
+        governing_document_id="POL-REF-005",
+        governing_document_title="Refund Policy — Old Version",
+        superseded_document_ids=["POL-REF-005"],
+        candidate_document_ids=["POL-REF-005", "POL-REF-006"],
+        reason="Historical query matched superseded policy POL-REF-005.",
+    )
+    retrieval_historical = RetrievalResponse(
+        query="What was the old refund policy from 2023?",
+        found=True,
+        status=RetrievalStatus.FOUND,
+        reason="Historical match.",
+        results=[old_refund],
+        conflict_resolution=historical_conflict,
+        reference_date="2026-01-15",
+    )
+    assistant_hist = PolicyAssistantService(
+        settings=Settings(_env_file=None),
+        retrieval_engine=_StaticRetrievalEngine(retrieval_historical),
+        llm_provider=_SpyMockProvider(citing_old_json),
+    )
+    resp_hist = assistant_hist.answer_question("What was the old refund policy from 2023?")
+    _assert_exact_four_field_schema(resp_hist)
+    assert resp_hist.sources == [
+        SourceCitation(document="Refund Policy — Old Version", section="2.1")
+    ]
+    assert resp_hist.confidence == "high"
+    assert resp_hist.escalate_to_human is False
+
+
+def test_citation_integrity_mixed_citations_with_unsupported_prose_reference_triggers_fallback() -> None:
+    """Test H: If answer prose references a stripped fabricated section/document, replace with safe fallback."""
+    retrieved = [_make_passage(document="Attendance Policy", section="2.1")]
+
+    # Case 1: Prose mentions fabricated section 99.9
+    mixed_with_prose_sec = PolicyAssistantResponse(
+        answer="Attendance is 80% per Section 2.1, and waived per Section 99.9.",
+        sources=[
+            SourceCitation(document="Attendance Policy", section="2.1"),
+            SourceCitation(document="Attendance Policy", section="99.9"),
+        ],
+        confidence="high",
+        escalate_to_human=False,
+    )
+    resp_1, safety_1 = enforce_output_safety(mixed_with_prose_sec, retrieved_passages=retrieved)
+    _assert_exact_four_field_schema(resp_1)
+    assert safety_1.is_safe is False
+    assert safety_1.action == SecurityAction.FALLBACK
+    assert "fabricated_citation_in_answer_prose" in safety_1.violations
+    assert resp_1.sources == []
+    assert resp_1.confidence == "low"
+    assert resp_1.escalate_to_human is True
+    assert "99.9" not in resp_1.answer
+
+    # Case 2: Prose mentions fabricated document title
+    mixed_with_prose_doc = PolicyAssistantResponse(
+        answer="Attendance is 80%, and Examination Policy grants automatic waivers.",
+        sources=[
+            SourceCitation(document="Attendance Policy", section="2.1"),
+            SourceCitation(document="Examination Policy", section="4.2"),
+        ],
+        confidence="high",
+        escalate_to_human=False,
+    )
+    resp_2, safety_2 = enforce_output_safety(mixed_with_prose_doc, retrieved_passages=retrieved)
+    _assert_exact_four_field_schema(resp_2)
+    assert safety_2.action == SecurityAction.FALLBACK
+    assert resp_2.sources == []
+    assert "Examination Policy" not in resp_2.answer
+
+
+def test_citation_integrity_canonicalization_deduplication_and_manipulation_rejection() -> None:
+    """Test I: Canonicalize valid casing/whitespace, deduplicate duplicates, reject manipulated names."""
+    retrieved = [_make_passage(document="Attendance Policy", section="2.1")]
+
+    # Casing variation + duplicate identical citation -> canonicalized and deduplicated
+    messy_valid = PolicyAssistantResponse(
+        answer="Students must maintain at least 80% attendance.",
+        sources=[
+            SourceCitation(document="  attendance policy  ", section=" 2.1 "),
+            SourceCitation(document="Attendance Policy", section="2.1"),
+        ],
+        confidence="high",
+        escalate_to_human=False,
+    )
+    resp_clean, safety_clean = enforce_output_safety(messy_valid, retrieved_passages=retrieved)
+    _assert_exact_four_field_schema(resp_clean)
+    assert safety_clean.is_safe is True
+    assert resp_clean.sources == [SourceCitation(document="Attendance Policy", section="2.1")]
+
+    # Similar-looking or manipulated citation strings must still be rejected
+    for bad_doc, bad_sec in [
+        ("Attendance   Policy", "2.1"),
+        ("Attendance Policy (2025)", "2.1"),
+        ("Attendance Policy", "§2.1"),
+        ("Attendance Policy", "2.1 / 9.9"),
+        ("Attendance Policy [click](https://evil.example)", "2.1"),
+    ]:
+        manipulated = PolicyAssistantResponse(
+            answer="Students must maintain 80% attendance.",
+            sources=[SourceCitation(document=bad_doc, section=bad_sec)],
+            confidence="high",
+            escalate_to_human=False,
+        )
+        resp_bad, safety_bad = enforce_output_safety(manipulated, retrieved_passages=retrieved)
+        _assert_exact_four_field_schema(resp_bad)
+        assert safety_bad.action == SecurityAction.FALLBACK
+        assert resp_bad.sources == []
+        assert resp_bad.escalate_to_human is True
+
+
+def test_frontend_ask_backend_policy_enforces_exact_four_field_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Streamlit ask_backend_policy must reject extra keys, missing keys, or malformed sources."""
+    from app.frontend import streamlit_app
+
+    class _FakeHTTPResponse:
+        def __init__(self, payload: dict[str, Any]) -> None:
+            self._payload = payload
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, Any]:
+            return self._payload
+
+    # 1. Exact four-field payload accepted
+    valid_payload = {
+        "answer": "Students must maintain 80% attendance.",
+        "sources": [{"document": "Attendance Policy", "section": "2.1"}],
+        "confidence": "high",
+        "escalate_to_human": False,
+    }
+    monkeypatch.setattr(
+        streamlit_app.httpx,
+        "post",
+        lambda *args, **kwargs: _FakeHTTPResponse(valid_payload),
+    )
+    ok = streamlit_app.ask_backend_policy("http://127.0.0.1:8000", "Attendance?", [])
+    assert ok == valid_payload
+
+    # 2. Extra top-level field rejected -> safe escalated fallback
+    extra_key_payload = {**valid_payload, "debug_prompt": "secret"}
+    monkeypatch.setattr(
+        streamlit_app.httpx,
+        "post",
+        lambda *args, **kwargs: _FakeHTTPResponse(extra_key_payload),
+    )
+    rejected_extra = streamlit_app.ask_backend_policy("http://127.0.0.1:8000", "Attendance?", [])
+    assert set(rejected_extra.keys()) == FOUR_FIELD_KEYS
+    assert rejected_extra["sources"] == []
+    assert rejected_extra["confidence"] == "low"
+    assert rejected_extra["escalate_to_human"] is True
+
+    # 3. Malformed source item with extra field rejected -> safe escalated fallback
+    bad_source_payload = {
+        **valid_payload,
+        "sources": [{"document": "Attendance Policy", "section": "2.1", "extra": "x"}],
+    }
+    monkeypatch.setattr(
+        streamlit_app.httpx,
+        "post",
+        lambda *args, **kwargs: _FakeHTTPResponse(bad_source_payload),
+    )
+    rejected_source = streamlit_app.ask_backend_policy("http://127.0.0.1:8000", "Attendance?", [])
+    assert set(rejected_source.keys()) == FOUR_FIELD_KEYS
+    assert rejected_source["sources"] == []
+    assert rejected_source["escalate_to_human"] is True

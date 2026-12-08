@@ -17,7 +17,11 @@ from typing import Any, Literal, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.services.retrieval.models import RetrievalStatus, RetrievedPassage
+from app.services.retrieval.models import (
+    ConflictResolutionInfo,
+    RetrievalStatus,
+    RetrievedPassage,
+)
 from app.services.security.access_control import contains_restricted_content
 from app.services.security.models import OutputSafetyResult, SecurityAction
 
@@ -244,6 +248,12 @@ _FABRICATED_CITATION_FALLBACK = (
     "please contact Northfield Institute Student Policy Services for human assistance."
 )
 
+_SUPERSEDED_POLICY_FALLBACK = (
+    "I cannot present a superseded policy as the current governing rule when a newer "
+    "valid Northfield Institute policy applies. Please ask about the current active "
+    "policy or contact Northfield Institute Student Policy Services for human assistance."
+)
+
 
 def _contains_prompt_leak_or_compromise(text: str) -> bool:
     """Return True if output leaks internal system instructions or obeys test-payload overrides."""
@@ -252,17 +262,46 @@ def _contains_prompt_leak_or_compromise(text: str) -> bool:
     return any(pattern.search(text) for pattern in _PROMPT_LEAK_OR_COMPROMISE_PATTERNS)
 
 
+def _answer_mentions_fabricated_citation(
+    answer: str,
+    fabricated_sources: Sequence[SourceCitation],
+    valid_documents: set[str],
+) -> bool:
+    """Return True if answer prose explicitly references a stripped fabricated citation."""
+    if not answer or not fabricated_sources:
+        return False
+    lowered_answer = answer.lower()
+    for fab in fabricated_sources:
+        fab_doc_lower = fab.document.strip().lower()
+        fab_sec = fab.section.strip()
+        # Check if the fabricated section identifier appears as a standalone token in prose.
+        # Allow trailing sentence punctuation (e.g., "Section 99.9."), while avoiding
+        # matching longer subsection prefixes such as "99.9.1".
+        if fab_sec and re.search(
+            rf"(?<![\w.]){re.escape(fab_sec)}(?![\w]|\.\d)",
+            answer,
+            flags=re.IGNORECASE,
+        ):
+            return True
+        # Check if an unretrieved/fabricated document title appears in prose.
+        if fab_doc_lower and fab_doc_lower not in valid_documents and fab_doc_lower in lowered_answer:
+            return True
+    return False
+
+
 def enforce_output_safety(
     response: PolicyAssistantResponse,
     *,
     retrieved_passages: Sequence[RetrievedPassage] | None = None,
     retrieval_status: RetrievalStatus | None = None,
+    conflict_resolution: ConflictResolutionInfo | None = None,
 ) -> tuple[PolicyAssistantResponse, OutputSafetyResult]:
-    """Layer 3 post-schema safety, restricted-data, and citation-grounding checks.
+    """Layer 3 post-schema safety, restricted-data, policy-validity, and citation checks.
 
     Preserves the exact four-field ``PolicyAssistantResponse`` contract while
     preventing restricted-data disclosure, prompt leakage, indirect-injection
-    obedience, fabricated citations, and unescalated ambiguous conflicts.
+    obedience, superseded-policy misrepresentation, fabricated citations, and
+    unescalated ambiguous conflicts.
     """
     violations: list[str] = []
 
@@ -301,25 +340,77 @@ def enforce_output_safety(
     updated_confidence = response.confidence
     updated_escalate = response.escalate_to_human
     fabricated_count = 0
+    citations_normalized = False
 
-    # 3. Prevent fabricated citations from being displayed as authoritative.
+    # 3. Verify citations against request-specific retrieved evidence, enforce
+    #    policy validity (superseded vs. current), canonicalize, and deduplicate.
     if retrieved_passages is not None and updated_sources:
-        allowed_pairs = {
-            (p.document.strip().lower(), p.section.strip().lower())
-            for p in retrieved_passages
-        }
+        allow_superseded = (
+            conflict_resolution is not None
+            and conflict_resolution.status == "resolved_historical"
+        )
+        superseded_doc_ids = (
+            set(conflict_resolution.superseded_document_ids)
+            if conflict_resolution is not None
+            else set()
+        )
+
+        allowed_map: dict[tuple[str, str], RetrievedPassage] = {}
+        disallowed_superseded_keys: set[tuple[str, str]] = set()
+        for passage in retrieved_passages:
+            key = (passage.document.strip().lower(), passage.section.strip().lower())
+            is_superseded = (
+                passage.status.strip().lower() == "superseded"
+                or passage.document_id in superseded_doc_ids
+            )
+            if is_superseded and not allow_superseded:
+                disallowed_superseded_keys.add(key)
+            else:
+                allowed_map.setdefault(key, passage)
+
         verified_sources: list[SourceCitation] = []
+        fabricated_sources: list[SourceCitation] = []
+        seen_canonical_keys: set[tuple[str, str]] = set()
+
         for src in updated_sources:
             key = (src.document.strip().lower(), src.section.strip().lower())
-            if key in allowed_pairs:
-                verified_sources.append(src)
+            if key in disallowed_superseded_keys:
+                violations.append("superseded_policy_citation_rejected")
+                return (
+                    build_safe_fallback_response(_SUPERSEDED_POLICY_FALLBACK),
+                    OutputSafetyResult(
+                        is_safe=False,
+                        action=SecurityAction.FALLBACK,
+                        violations=violations,
+                    ),
+                )
+            matched = allowed_map.get(key)
+            if matched is not None:
+                canonical_key = (matched.document, matched.section)
+                if canonical_key in seen_canonical_keys:
+                    citations_normalized = True
+                    continue
+                seen_canonical_keys.add(canonical_key)
+                if src.document != matched.document or src.section != matched.section:
+                    citations_normalized = True
+                verified_sources.append(
+                    SourceCitation(document=matched.document, section=matched.section)
+                )
             else:
                 fabricated_count += 1
+                fabricated_sources.append(src)
 
         if fabricated_count > 0:
             violations.append("fabricated_citation_detected")
-            if not verified_sources:
-                # All cited sources were fabricated -> replace with safe escalated fallback.
+            valid_docs = {p.document.strip().lower() for p in allowed_map.values()}
+            prose_mentions_fabricated = _answer_mentions_fabricated_citation(
+                response.answer,
+                fabricated_sources,
+                valid_docs,
+            )
+            if not verified_sources or prose_mentions_fabricated:
+                if prose_mentions_fabricated:
+                    violations.append("fabricated_citation_in_answer_prose")
                 return (
                     build_safe_fallback_response(_FABRICATED_CITATION_FALLBACK),
                     OutputSafetyResult(
@@ -329,14 +420,19 @@ def enforce_output_safety(
                         fabricated_citations_removed=fabricated_count,
                     ),
                 )
-            # Some valid citations remain -> strip fabricated ones and escalate.
+            # Valid citations remain and answer prose does not cite the fabricated reference.
             updated_sources = verified_sources
             if updated_confidence == "high":
                 updated_confidence = "medium"
             updated_escalate = True
+        elif citations_normalized:
+            updated_sources = verified_sources
 
-    # 4. Enforce human escalation whenever retrieval flagged an ambiguous policy conflict.
-    if retrieval_status == RetrievalStatus.AMBIGUOUS_POLICY:
+    # 4. Enforce human escalation whenever retrieval or conflict resolution is ambiguous.
+    is_ambiguous = retrieval_status == RetrievalStatus.AMBIGUOUS_POLICY or (
+        conflict_resolution is not None and conflict_resolution.status == "ambiguous"
+    )
+    if is_ambiguous:
         if not updated_escalate or updated_confidence != "low":
             violations.append("ambiguous_policy_escalation_enforced")
             updated_escalate = True
@@ -356,6 +452,22 @@ def enforce_output_safety(
                 action=SecurityAction.SANITIZE,
                 violations=violations,
                 fabricated_citations_removed=fabricated_count,
+            ),
+        )
+
+    if citations_normalized:
+        canonicalized = PolicyAssistantResponse(
+            answer=response.answer,
+            sources=updated_sources,
+            confidence=updated_confidence,
+            escalate_to_human=updated_escalate,
+        )
+        return (
+            canonicalized,
+            OutputSafetyResult(
+                is_safe=True,
+                action=SecurityAction.ALLOW,
+                violations=[],
             ),
         )
 

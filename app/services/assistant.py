@@ -283,6 +283,7 @@ class PolicyAssistantService:
             validated,
             retrieved_passages=assembled.included_passages,
             retrieval_status=retrieval_result.status,
+            conflict_resolution=retrieval_result.conflict_resolution,
         )
         if not safety_result.is_safe:
             primary_violation = (

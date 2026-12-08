@@ -196,7 +196,22 @@ def ask_backend_policy(
         response = httpx.post(url, json=payload, timeout=timeout_seconds)
         response.raise_for_status()
         data = response.json()
-        if isinstance(data, dict) and {"answer", "sources", "confidence", "escalate_to_human"} <= set(data.keys()):
+        expected_keys = {"answer", "sources", "confidence", "escalate_to_human"}
+        if (
+            isinstance(data, dict)
+            and set(data.keys()) == expected_keys
+            and isinstance(data["answer"], str)
+            and isinstance(data["sources"], list)
+            and all(
+                isinstance(src, dict)
+                and set(src.keys()) == {"document", "section"}
+                and isinstance(src["document"], str)
+                and isinstance(src["section"], str)
+                for src in data["sources"]
+            )
+            and data["confidence"] in {"high", "medium", "low"}
+            and isinstance(data["escalate_to_human"], bool)
+        ):
             return data
         logger.warning("Unexpected JSON structure returned by %s", url)
         error_message = (
