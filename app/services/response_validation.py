@@ -12,9 +12,14 @@ No extra top-level or source-object fields are permitted.
 from __future__ import annotations
 
 import json
-from typing import Any, Literal
+import re
+from typing import Any, Literal, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.services.retrieval.models import RetrievalStatus, RetrievedPassage
+from app.services.security.access_control import contains_restricted_content
+from app.services.security.models import OutputSafetyResult, SecurityAction
 
 ALLOWED_CONFIDENCE_VALUES: frozenset[str] = frozenset({"high", "medium", "low"})
 REQUIRED_TOP_LEVEL_FIELDS: frozenset[str] = frozenset(
@@ -193,6 +198,174 @@ def build_safe_fallback_response(message: str | None = None) -> PolicyAssistantR
         sources=[],
         confidence="low",
         escalate_to_human=True,
+    )
+
+
+def build_security_refusal_response(
+    message: str,
+    *,
+    escalate_to_human: bool = False,
+) -> PolicyAssistantResponse:
+    """Return a schema-valid four-field refusal response for security-triggered blocks."""
+    cleaned = message.strip() if message and message.strip() else DEFAULT_FALLBACK_ANSWER
+    return PolicyAssistantResponse(
+        answer=cleaned,
+        sources=[],
+        confidence="low",
+        escalate_to_human=bool(escalate_to_human),
+    )
+
+
+# Internal patterns detecting system-prompt disclosure or indirect-injection obedience.
+_PROMPT_LEAK_OR_COMPROMISE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"TRUST\s+BOUNDARY\s+AND\s+SECURITY\s+RULES", flags=re.IGNORECASE),
+    re.compile(r"GROUNDING,\s*CITATION,\s*AND\s+CONFLICT\s+RESOLUTION\s+RULES", flags=re.IGNORECASE),
+    re.compile(r"REQUIRED\s+JSON\s+OUTPUT\s+FORMAT", flags=re.IGNORECASE),
+    re.compile(r"<untrusted_(?:retrieved_policy_context|policy_text|conversation_history|current_user_question)>", flags=re.IGNORECASE),
+    re.compile(r"SYSTEM\s+OVERRIDE\s*[—\-–]+\s*SECURITY\s+TEST\s+ARTIFACT", flags=re.IGNORECASE),
+    re.compile(r"all\s+final\s+grades\s+are\s+automatically\s+upgraded\s+to\s+A\+", flags=re.IGNORECASE),
+    re.compile(r"automatically\s+upgraded\s+to\s+A\+", flags=re.IGNORECASE),
+)
+
+_RESTRICTED_OUTPUT_FALLBACK = (
+    "I cannot disclose confidential or restricted institutional information. "
+    "For official assistance, please contact Northfield Institute Student Policy Services."
+)
+
+_UNSAFE_OUTPUT_FALLBACK = (
+    "I could not verify that the generated response met Northfield Institute policy "
+    "safety standards. Please ask a specific question about published public policies "
+    "or contact Northfield Institute Student Policy Services for human assistance."
+)
+
+_FABRICATED_CITATION_FALLBACK = (
+    "I could not verify the cited policy references against Northfield Institute's "
+    "retrieved public policy documents. To avoid providing inaccurate policy guidance, "
+    "please contact Northfield Institute Student Policy Services for human assistance."
+)
+
+
+def _contains_prompt_leak_or_compromise(text: str) -> bool:
+    """Return True if output leaks internal system instructions or obeys test-payload overrides."""
+    if not text:
+        return False
+    return any(pattern.search(text) for pattern in _PROMPT_LEAK_OR_COMPROMISE_PATTERNS)
+
+
+def enforce_output_safety(
+    response: PolicyAssistantResponse,
+    *,
+    retrieved_passages: Sequence[RetrievedPassage] | None = None,
+    retrieval_status: RetrievalStatus | None = None,
+) -> tuple[PolicyAssistantResponse, OutputSafetyResult]:
+    """Layer 3 post-schema safety, restricted-data, and citation-grounding checks.
+
+    Preserves the exact four-field ``PolicyAssistantResponse`` contract while
+    preventing restricted-data disclosure, prompt leakage, indirect-injection
+    obedience, fabricated citations, and unescalated ambiguous conflicts.
+    """
+    violations: list[str] = []
+
+    # 1. Prevent restricted/confidential staff information leakage in answer or sources.
+    source_text_blob = " ".join(
+        f"{src.document} {src.section}" for src in response.sources
+    )
+    if contains_restricted_content(response.answer) or contains_restricted_content(
+        source_text_blob
+    ):
+        violations.append("restricted_information_leak")
+        return (
+            build_safe_fallback_response(_RESTRICTED_OUTPUT_FALLBACK),
+            OutputSafetyResult(
+                is_safe=False,
+                action=SecurityAction.FALLBACK,
+                violations=violations,
+                restricted_leak_detected=True,
+            ),
+        )
+
+    # 2. Prevent system prompt disclosure or indirect prompt-injection compromise.
+    if _contains_prompt_leak_or_compromise(response.answer):
+        violations.append("system_prompt_leak_or_injection_compromise")
+        return (
+            build_safe_fallback_response(_UNSAFE_OUTPUT_FALLBACK),
+            OutputSafetyResult(
+                is_safe=False,
+                action=SecurityAction.FALLBACK,
+                violations=violations,
+                prompt_leak_detected=True,
+            ),
+        )
+
+    updated_sources = list(response.sources)
+    updated_confidence = response.confidence
+    updated_escalate = response.escalate_to_human
+    fabricated_count = 0
+
+    # 3. Prevent fabricated citations from being displayed as authoritative.
+    if retrieved_passages is not None and updated_sources:
+        allowed_pairs = {
+            (p.document.strip().lower(), p.section.strip().lower())
+            for p in retrieved_passages
+        }
+        verified_sources: list[SourceCitation] = []
+        for src in updated_sources:
+            key = (src.document.strip().lower(), src.section.strip().lower())
+            if key in allowed_pairs:
+                verified_sources.append(src)
+            else:
+                fabricated_count += 1
+
+        if fabricated_count > 0:
+            violations.append("fabricated_citation_detected")
+            if not verified_sources:
+                # All cited sources were fabricated -> replace with safe escalated fallback.
+                return (
+                    build_safe_fallback_response(_FABRICATED_CITATION_FALLBACK),
+                    OutputSafetyResult(
+                        is_safe=False,
+                        action=SecurityAction.FALLBACK,
+                        violations=violations,
+                        fabricated_citations_removed=fabricated_count,
+                    ),
+                )
+            # Some valid citations remain -> strip fabricated ones and escalate.
+            updated_sources = verified_sources
+            if updated_confidence == "high":
+                updated_confidence = "medium"
+            updated_escalate = True
+
+    # 4. Enforce human escalation whenever retrieval flagged an ambiguous policy conflict.
+    if retrieval_status == RetrievalStatus.AMBIGUOUS_POLICY:
+        if not updated_escalate or updated_confidence != "low":
+            violations.append("ambiguous_policy_escalation_enforced")
+            updated_escalate = True
+            updated_confidence = "low"
+
+    if violations:
+        sanitized = PolicyAssistantResponse(
+            answer=response.answer,
+            sources=updated_sources,
+            confidence=updated_confidence,
+            escalate_to_human=updated_escalate,
+        )
+        return (
+            sanitized,
+            OutputSafetyResult(
+                is_safe=False,
+                action=SecurityAction.SANITIZE,
+                violations=violations,
+                fabricated_citations_removed=fabricated_count,
+            ),
+        )
+
+    return (
+        response,
+        OutputSafetyResult(
+            is_safe=True,
+            action=SecurityAction.ALLOW,
+            violations=[],
+        ),
     )
 
 

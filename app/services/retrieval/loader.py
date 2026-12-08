@@ -59,7 +59,7 @@ def _validate_public_directory(public_dir: Path) -> Path:
             f"Public knowledge-base path is not a directory: '{resolved}'"
         )
 
-    if resolved.name.lower() == "restricted":
+    if any(part.lower() == "restricted" for part in resolved.parts):
         raise PublicKnowledgeBaseError(
             "Refusing to load policies from a restricted directory."
         )
@@ -375,6 +375,25 @@ def load_public_policies(public_dir: Path) -> KnowledgeBaseLoadResult:
             continue
 
         doc = parse_policy_markdown(content, file_name=path.name)
+
+        # Defense-in-depth Layer 4 check: never index internal/confidential records
+        # even if a restricted file were accidentally placed inside public_dir.
+        if (
+            (doc.document_id and doc.document_id.strip().upper().startswith("INT-"))
+            or "CONFIDENTIAL — INTERNAL USE ONLY" in content.upper()
+            or "staff_contact_sheet" in path.name.lower()
+        ):
+            all_issues.append(
+                DocumentValidationIssue(
+                    file_name=path.name,
+                    code="restricted_document_blocked",
+                    message=(
+                        f"Blocked '{path.name}' from public indexing because it "
+                        "contains restricted/confidential classification markers."
+                    ),
+                )
+            )
+            continue
 
         # Check for duplicate Document IDs across loaded files.
         if doc.document_id:

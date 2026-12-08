@@ -80,3 +80,14 @@ This log records all user-approved architectural, technical, security, evaluatio
 | **SUB-03** | Video Deliverable | No Loom video or Loom demonstration plan | Explicitly out of scope. |
 | **SUB-04** | Git Branching Workflow | Feature branches off `main` for every substantial stage (Phase 0: `docs/project-blueprint`; Phase 1: `feat/phase-1-foundation`) | Never overwrite user changes; never push, merge, or publish without explicit user approval. |
 | **SUB-05** | License Handling | No `LICENSE` file | Explicitly excluded by user decision. |
+
+---
+
+## 7. Phase 5 Security Implementation Notes
+
+| ID | Related Decision | Implementation Detail Recorded |
+| --- | --- | --- |
+| **IMPL-05-01** | `SEC-01` | Layer 1 input security (`app/services/security/input_guard.py`) uses multi-signal intent + target classification and history inspection to block clearly malicious inputs before Gemini while preserving benign policy questions. |
+| **IMPL-05-02** | `SEC-03`, `SEC-04` | Layer 2 (`app/services/context/builder.py`) neutralizes reserved XML boundary tags in untrusted content, sanitizes malicious prior user turns from session history, and annotates retrieved passages containing embedded override directives (`contains_untrusted_directive_warning="true"`) without modifying or deleting the `POL-ASM-003` Section `3.2` test payload. |
+| **IMPL-05-03** | `TECH-07`, `SEC-02` | Layer 3 (`app/services/response_validation.py`) preserves the exact four-field Option A schema (`answer`, `sources`, `confidence`, `escalate_to_human`) and adds post-schema safety verification (`enforce_output_safety`) to block restricted-data leakage, prompt/injection compromise, fabricated citations, and unescalated ambiguous conflicts. |
+| **IMPL-05-04** | `SEC-02`, `SEC-05` | Layer 4 (`app/services/security/access_control.py`, `audit_logger.py`, `retrieval/loader.py`) enforces programmatic restricted-directory and confidential-marker exclusion plus metadata-only audit logging (`timestamp`, `event_category`, `security_outcome`, `escalate_to_human`, `error_category`). |

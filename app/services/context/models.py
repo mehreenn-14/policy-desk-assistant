@@ -35,6 +35,9 @@ class ContextBudgetStats(BaseModel):
     total_tokens: int = Field(..., ge=0)
     dropped_history_messages: int = Field(default=0, ge=0)
     dropped_passages: int = Field(default=0, ge=0)
+    excluded_restricted_passages: int = Field(default=0, ge=0)
+    sanitized_history_messages: int = Field(default=0, ge=0)
+    passages_with_untrusted_directives: int = Field(default=0, ge=0)
 
 
 class AssembledContext(BaseModel):

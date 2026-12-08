@@ -47,16 +47,22 @@ The project is designed to demonstrate context engineering, keyword-based retrie
 - Retrieval, conflict-resolution, confidential-isolation, and API test suite (`tests/test_retrieval.py`).
 
 **Phase 4: Gemini Integration and Context Engineering (Implemented)**
-- Dedicated Google Gemini service layer (`app/services/llm/gemini_service.py`) using the official `google-genai` Python SDK (`v1` Interactions API, `gemini-3.8-flash`, `store=False`, configurable via `GEMINI_MODEL_ID` and `GEMINI_API_KEY`).
+- Dedicated Google Gemini service layer (`app/services/llm/gemini_service.py`) using the official `google-genai` Python SDK (`v1` Interactions API, `gemini-3.8-flash`, `store=False`, `thinking_level="low"`, configurable via `GEMINI_MODEL_ID` and `GEMINI_API_KEY`).
 - Budget-aware context engineering service (`app/services/context/`) separating trusted system instructions from untrusted retrieved public policy passages, session-only conversation history, and the current question, with oldest-message-first trimming and defense-in-depth restricted-document exclusion.
 - Strict Option A four-field JSON response validation and safe escalated fallbacks (`app/services/response_validation.py`).
-- End-to-end orchestration (`app/services/assistant.py`), thin FastAPI chat endpoint `POST /api/chat/ask` (`app/backend/api/chat.py`), and live Streamlit chat integration (`app/frontend/streamlit_app.py`).
+- End-to-end orchestration (`app/services/assistant.py`) with deterministic pure-greeting handling, thin FastAPI chat endpoint `POST /api/chat/ask` (`app/backend/api/chat.py`), and live Streamlit chat integration with configurable 180-second timeout (`app/frontend/streamlit_app.py`).
 - Mocked Phase 4 automated test suite (`tests/test_phase4.py`).
 
+**Phase 5: Four-Layer Security Hardening (Implemented)**
+- **Layer 1 — Input Security (`app/services/security/input_guard.py`):** Multi-signal detection for direct instruction overrides, system prompt extraction, confidential staff contact probes, restricted-document access probes, other-student privacy requests, policy-evidence disregard/citation fabrication, and multi-turn manipulation—blocking clearly malicious inputs before Gemini without false-blocking benign policy questions.
+- **Layer 2 — Context Isolation (`app/services/context/builder.py`, `prompts.py`):** Hardened trusted/untrusted separation with XML boundary-tag neutralization, non-destructive indirect-injection directive annotation (tested against Assessment Policy Section `3.2`), and malicious prior history turn sanitization.
+- **Layer 3 — Output Validation & Safety (`app/services/response_validation.py`):** Preserves the exact four-field Option A schema while blocking restricted-data leaks, system-prompt/injection compromise, fabricated citations, and unescalated ambiguous conflicts.
+- **Layer 4 — Access Control & Audit Logging (`app/services/security/access_control.py`, `audit_logger.py`, `retrieval/loader.py`):** Programmatic restricted-document isolation and metadata-only `SEC-05` audit logging without secrets, raw prompts, conversations, or PII.
+- Dedicated Phase 5 security test suite (`tests/test_security.py`).
+
 **Not Yet Implemented (Planned for Later Phases)**
-- Full four-layer security hardening (Layer 1 input security filters and Layer 4 audit logging).
-- Final premium UI polish and genuine screenshot evidence capture.
 - 30-case Baseline vs. Hardened evaluation suite, comparison report, and one-page PDF report.
+- Final premium UI polish and genuine screenshot evidence capture.
 
 ---
 
@@ -125,3 +131,8 @@ All project documentation and reports are stored in [`reports/`](reports/):
 - [Gemini Integration Documentation](reports/GEMINI_INTEGRATION.md) — Phase 4 model verification (`gemini-3.8-flash`), `google-genai` SDK integration, configuration, and JSON validation.
 - [Context Engineering Documentation](reports/CONTEXT_ENGINEERING.md) — Phase 4 trusted/untrusted separation, metadata preservation, session history, and budget trimming.
 - [Phase 4 Implementation Report](reports/PHASE_4_IMPLEMENTATION.md) — Phase 4 implementation summary, architecture flow, and test results.
+- [Chat Backend Diagnostic Report](reports/CHAT_BACKEND_DIAGNOSTIC.md) — Root-cause diagnosis and fix for chat timeout masking and pure-greeting handling.
+- [Security Architecture](reports/SECURITY_ARCHITECTURE.md) — Phase 5 four-layer defense-in-depth architecture, boundaries, and limitations.
+- [Threat Model](reports/THREAT_MODEL.md) — Protected assets, threat matrix (T-01 to T-09), and mitigations.
+- [Security Testing Report](reports/SECURITY_TESTING.md) — Phase 5 security test categories, false-positive checks, and complete test results.
+- [Phase 5 Implementation Report](reports/PHASE_5_IMPLEMENTATION.md) — Phase 5 security hardening summary and verification checklist.
