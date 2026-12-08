@@ -1,12 +1,98 @@
 # Policy Desk Assistant — Northfield Institute
 
-A secure, AI-powered institutional policy helpdesk capstone project for the fictional **Northfield Institute**.
+An academic capstone demonstration of a secure, AI-powered institutional policy helpdesk for the fictional **Northfield Institute**.
 
-The assistant retrieves relevant sections from approved public policy documents, answers student questions using retrieved evidence with citations, resolves policy conflicts using the latest valid approved policy, escalates ambiguous or sensitive cases to a human, and enforces a four-layer security architecture against prompt injection and confidential data leakage.
+The project is designed to demonstrate context engineering, keyword-based retrieval-grounded answers, document and section citations, policy conflict resolution, four-layer prompt-injection defenses, confidential-document isolation, structured JSON response validation, and automated Baseline vs. Hardened evaluation.
 
-## Project Status
+> **Disclaimer:** All institutional policies, staff details, and student examples in this repository are entirely fictional. This project is an academic demonstration, not a real institutional policy service.
 
-Currently in **Phase 0: Project Blueprint and Repository Preparation**. Application implementation, knowledge base drafting, and evaluation have not started yet.
+---
+
+## Technology Stack
+
+| Component | Technology |
+| --- | --- |
+| **Language** | Python |
+| **Backend** | FastAPI + Uvicorn |
+| **Frontend** | Streamlit |
+| **AI Provider (planned)** | Google Gemini API (`gemini-3.8-flash`, configurable via environment variables) |
+| **Retrieval (planned)** | Keyword-based section retrieval (no vector database or embeddings) |
+| **Validation & Testing** | Pydantic, pydantic-settings, pytest, httpx |
+| **Environment** | Local Windows (PowerShell) |
+
+---
+
+## Current Implementation Status
+
+**Phase 1: Project Foundation (Implemented)**
+- Modular Python repository layout (`app/backend/`, `app/frontend/`, `app/core/`, `app/services/`, `tests/`, `reports/`).
+- `.gitignore` covering `.env`, `.venv/`, caches, and logs while keeping `reports/` tracked.
+- Environment configuration template (`.env.example`) and secret-safe `Settings` loader (`app/core/config.py`).
+- Minimal FastAPI backend (`app/backend/main.py`) with `GET /health` endpoint (`app/backend/api/health.py`).
+- Minimal Streamlit frontend (`app/frontend/streamlit_app.py`) establishing Northfield Institute branding, midnight navy & restrained gold theme, disclaimer, New Conversation control, live backend health status, and chat workspace placeholder.
+- Single-command Windows PowerShell launcher (`run.ps1`) for FastAPI and Streamlit.
+- Foundation pytest suite (`tests/test_foundation.py`).
+
+**Not Yet Implemented (Planned for Later Phases)**
+- Fictional policy documents and restricted fixtures (`knowledge_base/`).
+- Keyword-based retrieval engine and policy conflict resolution.
+- Google Gemini API integration and context assembly/trimming.
+- Four-layer security architecture and structured AI response validation.
+- Full interactive chat, citations, confidence, and escalation UI.
+- 30-case Baseline vs. Hardened evaluation suite, comparison report, screenshots, and one-page PDF report.
+
+---
+
+## Windows Setup Instructions (PowerShell)
+
+### 1. Create and activate a virtual environment
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+### 2. Install dependencies
+```powershell
+pip install -r requirements.txt
+```
+
+### 3. Configure environment variables (optional in Phase 1)
+Copy `.env.example` to `.env` if you want to customize local ports or settings. Do **not** commit `.env`.
+```powershell
+Copy-Item .env.example .env
+```
+*(No real Gemini API key is required in Phase 1; Gemini API calls are not made yet.)*
+
+---
+
+## Running the Application
+
+### Single-Command Startup (Recommended)
+Run both FastAPI (`http://127.0.0.1:8000`) and Streamlit (`http://localhost:8501`) from one terminal:
+```powershell
+.\run.ps1
+```
+Press `Ctrl+C` in the terminal to stop both processes cleanly.
+
+### Running Separately (Debugging)
+Start the FastAPI backend in Terminal 1:
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.backend.main:app --host 127.0.0.1 --port 8000 --reload
+```
+Start the Streamlit frontend in Terminal 2:
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run app/frontend/streamlit_app.py --server.port 8501
+```
+
+---
+
+## Running Foundation Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -v
+```
+
+---
 
 ## Project Documentation
 
@@ -14,5 +100,4 @@ All project documentation and reports are stored in [`reports/`](reports/):
 
 - [Project Blueprint](reports/PROJECT_BLUEPRINT.md) — Complete approved project specification.
 - [Decision Log](reports/DECISION_LOG.md) — Approved architectural, technical, security, evaluation, design, and submission decisions.
-
-Additional documentation (architecture, threat model, Gemini integration, context engineering, retrieval & citations, evaluation report, security limitations, and one-page PDF summary) will be added to `reports/` during subsequent approved phases.
+- [Phase 1 Foundation Report](reports/PHASE_1_FOUNDATION.md) — Phase 1 implementation details, dependencies, verification results, and remaining scope.

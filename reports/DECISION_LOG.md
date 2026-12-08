@@ -13,7 +13,7 @@ This log records all user-approved architectural, technical, security, evaluatio
 | ID | Decision | Approved Choice | Notes / Constraints |
 | --- | --- | --- | --- |
 | **ARCH-01** | Application Topology | Decoupled Streamlit frontend + FastAPI backend | Frontend and backend maintain strict separation of responsibilities. |
-| **ARCH-02** | Core Subsystems | 9 defined modules (Frontend, Backend, Keyword Retrieval, Context/History Manager, Gemini Service Layer, Input Security, Output Validation, Access Control & Audit, Testing/Evaluation) | Implemented cleanly across `frontend/`, `backend/`, and `tests/`. |
+| **ARCH-02** | Core Subsystems | 9 defined modules (Frontend, Backend, Keyword Retrieval, Context/History Manager, Gemini Service Layer, Input Security, Output Validation, Access Control & Audit, Testing/Evaluation) | Implemented cleanly across `app/` (`app/backend/`, `app/frontend/`, `app/core/`, `app/services/`) and `tests/`. |
 | **ARCH-03** | LLM Integration Layer | Dedicated Gemini service layer in backend | Decouples LLM client logic from routing, retrieval, and validation. |
 | **ARCH-04** | Knowledge Base Layout | Split into `knowledge_base/public/` and `knowledge_base/restricted/` | Physical directory separation reinforces application-level access control. |
 | **ARCH-05** | Session & Auth Model | Session-only conversation history; no accounts or authentication in initial version | New Conversation clears active session; no persistent student conversation storage. |
@@ -30,7 +30,7 @@ This log records all user-approved architectural, technical, security, evaluatio
 | **TECH-04** | LLM Provider & Model | Google Gemini API — Gemini 3.8 Flash (`gemini-3.8-flash`) | Subject to pre-implementation availability verification; configurable via environment variables; never silently substitute another model. |
 | **TECH-05** | Retrieval Mechanism | Keyword-based section retrieval | No vector database or embeddings in the initial version. |
 | **TECH-06** | Conflict Resolution Basis | Approval date, effective date, and applicability metadata | Latest valid approved policy wins; never use file modification timestamps; escalate ambiguous conflicts. |
-| **TECH-07** | Response Contract | Strict JSON with exactly 4 fields: `answer`, `sources`, `confidence` (`high`/`medium`/`low`), `escalate_to_human` (`bool`) | Validated for structure, types, and policy rules before display. |
+| **TECH-07** | Response Contract & Validation Scope | Option A: fixed structured JSON with exact 4 fields: `answer` (`str`), `sources` (`list` of `{document, section}`), `confidence` (`high`/`medium`/`low`), `escalate_to_human` (`bool`) | Basic validation checks valid JSON, exact 4 fields, correct types, allowed confidence enum, and boolean escalation flag. Does not expand into Option B cross-source consistency validation; groundedness, citations, uncertainty, and escalation remain core application requirements. |
 | **TECH-08** | Execution Environment | Local Windows (PowerShell) with Python virtual environment | Single startup script for FastAPI + Streamlit; separate test and evaluation commands. |
 | **TECH-09** | Deployment Scope | Deployment-ready configuration and instructions only | No Docker, no unnecessary cloud infrastructure, and no live deployment unless separately approved. |
 
@@ -75,8 +75,8 @@ This log records all user-approved architectural, technical, security, evaluatio
 
 | ID | Decision | Approved Choice | Notes / Constraints |
 | --- | --- | --- | --- |
-| **SUB-01** | Documentation Location | All project docs and generated reports inside `reports/` | Root reserved for essential files (`README.md`, `.env.example`, `.gitignore`, `requirements.txt`, `LICENSE`). |
-| **SUB-02** | Required Deliverables | Blueprint, Decision Log, Architecture Doc, Threat Model, Gemini Integration Doc, Context Engineering Doc, Retrieval & Citation Doc, Evaluation Report, Security Limitations, One-Page PDF Report | Linked from root `README.md`. |
+| **SUB-01** | Documentation Location | All project docs and generated reports inside `reports/` | Root reserved for essential files (`README.md`, `.env.example`, `.gitignore`, `requirements.txt`, `run.ps1`). |
+| **SUB-02** | Required Deliverables | Blueprint, Decision Log, Phase Reports, Architecture Doc, Threat Model, Gemini Integration Doc, Context Engineering Doc, Retrieval & Citation Doc, Evaluation Report, Security Limitations, One-Page PDF Report | Linked from root `README.md`. |
 | **SUB-03** | Video Deliverable | No Loom video or Loom demonstration plan | Explicitly out of scope. |
-| **SUB-04** | Git Branching Workflow | Feature branches off `main` for every substantial stage (Phase 0: `docs/project-blueprint`) | Never overwrite user changes; never push, merge, or publish without explicit user approval. |
-| **SUB-05** | License Handling | Preserve any existing valid MIT license | Do not duplicate or overwrite an existing valid MIT license. |
+| **SUB-04** | Git Branching Workflow | Feature branches off `main` for every substantial stage (Phase 0: `docs/project-blueprint`; Phase 1: `feat/phase-1-foundation`) | Never overwrite user changes; never push, merge, or publish without explicit user approval. |
+| **SUB-05** | License Handling | No `LICENSE` file | Explicitly excluded by user decision. |

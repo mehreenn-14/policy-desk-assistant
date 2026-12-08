@@ -1,0 +1,24 @@
+"""FastAPI application entry point for Policy Desk Assistant."""
+
+from fastapi import FastAPI
+
+from app.backend.api.health import router as health_router
+from app.core.config import get_settings
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    settings = get_settings()
+    application = FastAPI(
+        title=f"{settings.app_name} API",
+        description=(
+            "Backend API foundation for the Northfield Institute Policy Desk Assistant "
+            "(academic capstone demonstration)."
+        ),
+        version=settings.app_version,
+    )
+    application.include_router(health_router)
+    return application
+
+
+app = create_app()

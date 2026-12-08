@@ -1,0 +1,17 @@
+# Core backend framework and ASGI server
+fastapi>=0.115.0,<1.0.0
+uvicorn>=0.32.0,<1.0.0
+
+# Frontend web interface
+streamlit>=1.40.0,<2.0.0
+
+# Configuration and data validation
+pydantic>=2.9.0,<3.0.0
+pydantic-settings>=2.6.0,<3.0.0
+python-dotenv>=1.0.1,<2.0.0
+
+# HTTP client (used for frontend-to-backend requests and FastAPI TestClient)
+httpx>=0.27.0,<1.0.0
+
+# Automated testing
+pytest>=8.3.0,<10.0.0

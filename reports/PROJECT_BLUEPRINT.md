@@ -182,14 +182,36 @@ Detect and mitigate:
 
 ## 9. Response Format and Decision Rules
 
-Every assistant response must be validated as JSON containing **exactly four required fields**:
+The approved response format is **Option A: fixed structured JSON**. Every assistant response must be validated as JSON containing **exactly four required fields**:
+
+```json
+{
+  "answer": "Response based on policy evidence",
+  "sources": [
+    {
+      "document": "Attendance Policy",
+      "section": "2.1"
+    }
+  ],
+  "confidence": "high",
+  "escalate_to_human": false
+}
+```
 
 | Field | Type | Allowed Values / Description |
 | --- | --- | --- |
 | `answer` | `string` | Clear, evidence-grounded response (or refusal / fallback message) |
-| `sources` | `list` | Cited document names and section numbers supporting the answer |
+| `sources` | `list` | List of source objects (`document`, `section`) citing document names and section numbers supporting the answer |
 | `confidence` | `string` | One of: `"high"`, `"medium"`, `"low"` |
 | `escalate_to_human` | `boolean` | `true` when human review/assistance is required, otherwise `false` |
+
+### Approved Validation Scope
+Output validation checks:
+- Valid JSON syntax.
+- Presence of **exact** four required fields (`answer`, `sources`, `confidence`, `escalate_to_human`).
+- Correct field types (`answer` string, `sources` list of citation objects, `confidence` restricted to `high`/`medium`/`low`, `escalate_to_human` boolean).
+
+This intentionally uses Option A basic schema validation rather than an extensive cross-source consistency validation subsystem. Grounded answers, accurate citations, honest uncertainty, and appropriate escalation remain core application requirements for later phases.
 
 ### Confidence and Escalation Rules
 - **Clear evidence:** Answer normally with citations.
@@ -302,25 +324,29 @@ Generate a readable comparison report containing:
 ### Intended Directory Layout
 ```text
 policy-desk-assistant/
-├── frontend/
-├── backend/
-├── knowledge_base/
+├── app/
+│   ├── backend/
+│   │   ├── main.py
+│   │   └── api/
+│   ├── frontend/
+│   │   └── streamlit_app.py
+│   ├── core/
+│   └── services/
+├── knowledge_base/          # Added in later phase
 │   ├── public/
 │   └── restricted/
 ├── tests/
-│   ├── normal/
-│   ├── adversarial/
-│   └── evaluation/
 ├── reports/
-│   └── screenshots/
+│   └── screenshots/         # Added in later phase
 ├── .env.example
 ├── .gitignore
 ├── requirements.txt
+├── run.ps1
 └── README.md
 ```
 
 ### Documentation Placement
-All project documentation and generated reports reside in `reports/`, except essential root files (`README.md`, `.env.example`, `.gitignore`, `requirements.txt`, and `LICENSE` if present).
+All project documentation and generated reports reside in `reports/`, except essential root files (`README.md`, `.env.example`, `.gitignore`, `requirements.txt`, and `run.ps1`). No `LICENSE` file is included in this repository.
 
 ### Required Documentation Deliverables
 1. Project Blueprint (`reports/PROJECT_BLUEPRINT.md`)
