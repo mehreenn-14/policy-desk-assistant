@@ -15,7 +15,7 @@ The project is designed to demonstrate context engineering, keyword-based retrie
 | **Language** | Python |
 | **Backend** | FastAPI + Uvicorn |
 | **Frontend** | Streamlit |
-| **AI Provider (planned)** | Google Gemini API (`gemini-3.8-flash`, configurable via environment variables) |
+| **AI Provider** | Google Gemini API (`gemini-3.8-flash` via official `google-genai` SDK, configurable via environment variables) |
 | **Retrieval** | Keyword-based section retrieval (no vector database or embeddings) |
 | **Validation & Testing** | Pydantic, pydantic-settings, pytest, httpx |
 | **Environment** | Local Windows (PowerShell) |
@@ -46,11 +46,17 @@ The project is designed to demonstrate context engineering, keyword-based retrie
 - FastAPI retrieval endpoint `POST /api/retrieval/search` (`app/backend/api/retrieval.py`).
 - Retrieval, conflict-resolution, confidential-isolation, and API test suite (`tests/test_retrieval.py`).
 
+**Phase 4: Gemini Integration and Context Engineering (Implemented)**
+- Dedicated Google Gemini service layer (`app/services/llm/gemini_service.py`) using the official `google-genai` Python SDK (`v1` Interactions API, `gemini-3.8-flash`, `store=False`, configurable via `GEMINI_MODEL_ID` and `GEMINI_API_KEY`).
+- Budget-aware context engineering service (`app/services/context/`) separating trusted system instructions from untrusted retrieved public policy passages, session-only conversation history, and the current question, with oldest-message-first trimming and defense-in-depth restricted-document exclusion.
+- Strict Option A four-field JSON response validation and safe escalated fallbacks (`app/services/response_validation.py`).
+- End-to-end orchestration (`app/services/assistant.py`), thin FastAPI chat endpoint `POST /api/chat/ask` (`app/backend/api/chat.py`), and live Streamlit chat integration (`app/frontend/streamlit_app.py`).
+- Mocked Phase 4 automated test suite (`tests/test_phase4.py`).
+
 **Not Yet Implemented (Planned for Later Phases)**
-- Google Gemini API integration and context assembly/trimming.
-- Four-layer security architecture and structured AI response validation.
-- Full interactive chat, citations, confidence, and escalation UI.
-- 30-case Baseline vs. Hardened evaluation suite, comparison report, screenshots, and one-page PDF report.
+- Full four-layer security hardening (Layer 1 input security filters and Layer 4 audit logging).
+- Final premium UI polish and genuine screenshot evidence capture.
+- 30-case Baseline vs. Hardened evaluation suite, comparison report, and one-page PDF report.
 
 ---
 
@@ -67,12 +73,12 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-### 3. Configure environment variables (optional in Phase 1)
-Copy `.env.example` to `.env` if you want to customize local ports or settings. Do **not** commit `.env`.
+### 3. Configure environment variables
+Copy `.env.example` to `.env` and add your Google Gemini API key privately to `.env` for live local Q&A. Do **not** commit `.env`.
 ```powershell
 Copy-Item .env.example .env
 ```
-*(No real Gemini API key is required in Phase 1; Gemini API calls are not made yet.)*
+*(Automated tests mock external Gemini calls and do not require a real API key.)*
 
 ---
 
@@ -97,7 +103,7 @@ Start the Streamlit frontend in Terminal 2:
 
 ---
 
-## Running Foundation Tests
+## Running Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -v
@@ -116,3 +122,6 @@ All project documentation and reports are stored in [`reports/`](reports/):
 - [Phase 2 Knowledge Base Review](reports/PHASE_2_KNOWLEDGE_BASE_REVIEW.md) — Provisional Phase 2 review report (awaiting user approval).
 - [Retrieval and Citations Documentation](reports/RETRIEVAL_AND_CITATIONS.md) — Phase 3 retrieval architecture, ranking, conflict resolution, and API reference.
 - [Phase 3 Implementation Report](reports/PHASE_3_IMPLEMENTATION.md) — Phase 3 implementation summary, beginner-friendly algorithm guide, and test results.
+- [Gemini Integration Documentation](reports/GEMINI_INTEGRATION.md) — Phase 4 model verification (`gemini-3.8-flash`), `google-genai` SDK integration, configuration, and JSON validation.
+- [Context Engineering Documentation](reports/CONTEXT_ENGINEERING.md) — Phase 4 trusted/untrusted separation, metadata preservation, session history, and budget trimming.
+- [Phase 4 Implementation Report](reports/PHASE_4_IMPLEMENTATION.md) — Phase 4 implementation summary, architecture flow, and test results.

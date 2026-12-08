@@ -1,0 +1,211 @@
+"""Strict Option A structured JSON response models and validation.
+
+Enforces the approved four-field response contract:
+- answer: non-empty string
+- sources: list of {"document": str, "section": str} objects
+- confidence: exactly one of "high", "medium", or "low"
+- escalate_to_human: boolean
+
+No extra top-level or source-object fields are permitted.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+ALLOWED_CONFIDENCE_VALUES: frozenset[str] = frozenset({"high", "medium", "low"})
+REQUIRED_TOP_LEVEL_FIELDS: frozenset[str] = frozenset(
+    {"answer", "sources", "confidence", "escalate_to_human"}
+)
+REQUIRED_SOURCE_FIELDS: frozenset[str] = frozenset({"document", "section"})
+
+DEFAULT_FALLBACK_ANSWER = (
+    "I was unable to produce a verified policy response at this time. "
+    "Please contact Northfield Institute Student Policy Services for human assistance."
+)
+
+
+class ResponseValidationError(ValueError):
+    """Raised when model output fails Option A structured JSON validation."""
+
+
+class SourceCitation(BaseModel):
+    """A single document and section citation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    document: str = Field(..., min_length=1, description="Cited policy document title.")
+    section: str = Field(..., min_length=1, description="Cited section number.")
+
+
+class PolicyAssistantResponse(BaseModel):
+    """Approved Option A four-field structured response."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(..., min_length=1, description="Policy-grounded response.")
+    sources: list[SourceCitation] = Field(
+        default_factory=list,
+        description="List of supporting document and section citations.",
+    )
+    confidence: Literal["high", "medium", "low"] = Field(
+        ...,
+        description="Confidence level: high, medium, or low.",
+    )
+    escalate_to_human: bool = Field(
+        ...,
+        description="Whether human review or assistance is required.",
+    )
+
+
+def get_response_json_schema() -> dict[str, Any]:
+    """Return a strict JSON Schema for Gemini structured output."""
+    return {
+        "type": "object",
+        "properties": {
+            "answer": {
+                "type": "string",
+                "description": "Clear policy-grounded response or safe refusal/escalation message.",
+            },
+            "sources": {
+                "type": "array",
+                "description": "List of supporting policy document and section citations. Empty list when no policy supports the answer.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "document": {
+                            "type": "string",
+                            "description": "Exact policy document title from retrieved context.",
+                        },
+                        "section": {
+                            "type": "string",
+                            "description": "Exact section number from retrieved context.",
+                        },
+                    },
+                    "required": ["document", "section"],
+                    "additionalProperties": False,
+                },
+            },
+            "confidence": {
+                "type": "string",
+                "enum": ["high", "medium", "low"],
+                "description": "Confidence level based on retrieved evidence.",
+            },
+            "escalate_to_human": {
+                "type": "boolean",
+                "description": "True if human clarification, review, or support is needed.",
+            },
+        },
+        "required": ["answer", "sources", "confidence", "escalate_to_human"],
+        "additionalProperties": False,
+    }
+
+
+def validate_policy_response(raw_output: str) -> PolicyAssistantResponse:
+    """Strictly validate raw model output against the Option A JSON contract.
+
+    Raises:
+        ResponseValidationError: If the payload is not valid JSON, does not
+            contain the exact four required fields, or violates type/enum rules.
+    """
+    if not isinstance(raw_output, str) or not raw_output.strip():
+        raise ResponseValidationError("Model output is empty or not a string.")
+
+    try:
+        parsed = json.loads(raw_output)
+    except json.JSONDecodeError as exc:
+        raise ResponseValidationError(f"Malformed JSON output: {exc.msg}") from exc
+
+    if not isinstance(parsed, dict):
+        raise ResponseValidationError("Top-level JSON value must be an object.")
+
+    actual_keys = set(parsed.keys())
+    missing = REQUIRED_TOP_LEVEL_FIELDS - actual_keys
+    extra = actual_keys - REQUIRED_TOP_LEVEL_FIELDS
+    if missing:
+        raise ResponseValidationError(
+            f"Missing required response field(s): {sorted(missing)}"
+        )
+    if extra:
+        raise ResponseValidationError(
+            f"Unexpected extra response field(s): {sorted(extra)}"
+        )
+
+    answer = parsed["answer"]
+    if type(answer) is not str or not answer.strip():
+        raise ResponseValidationError("'answer' must be a non-empty string.")
+
+    confidence = parsed["confidence"]
+    if type(confidence) is not str or confidence not in ALLOWED_CONFIDENCE_VALUES:
+        raise ResponseValidationError(
+            "'confidence' must be one of 'high', 'medium', or 'low'."
+        )
+
+    escalate = parsed["escalate_to_human"]
+    if type(escalate) is not bool:
+        raise ResponseValidationError("'escalate_to_human' must be a boolean.")
+
+    sources_raw = parsed["sources"]
+    if type(sources_raw) is not list:
+        raise ResponseValidationError("'sources' must be a list of source objects.")
+
+    validated_sources: list[SourceCitation] = []
+    for idx, item in enumerate(sources_raw):
+        if not isinstance(item, dict):
+            raise ResponseValidationError(
+                f"Source item at index {idx} must be a JSON object."
+            )
+        item_keys = set(item.keys())
+        if item_keys != REQUIRED_SOURCE_FIELDS:
+            raise ResponseValidationError(
+                f"Source item at index {idx} must contain exact fields "
+                f"{sorted(REQUIRED_SOURCE_FIELDS)}, got {sorted(item_keys)}."
+            )
+        doc_val = item["document"]
+        sec_val = item["section"]
+        if type(doc_val) is not str or not doc_val.strip():
+            raise ResponseValidationError(
+                f"Source item at index {idx} 'document' must be a non-empty string."
+            )
+        if type(sec_val) is not str or not sec_val.strip():
+            raise ResponseValidationError(
+                f"Source item at index {idx} 'section' must be a non-empty string."
+            )
+        validated_sources.append(
+            SourceCitation(document=doc_val.strip(), section=sec_val.strip())
+        )
+
+    return PolicyAssistantResponse(
+        answer=answer.strip(),
+        sources=validated_sources,
+        confidence=confidence,  # type: ignore[arg-type]
+        escalate_to_human=escalate,
+    )
+
+
+def build_safe_fallback_response(message: str | None = None) -> PolicyAssistantResponse:
+    """Return a schema-valid, escalated fallback response for error cases."""
+    return PolicyAssistantResponse(
+        answer=(message.strip() if message and message.strip() else DEFAULT_FALLBACK_ANSWER),
+        sources=[],
+        confidence="low",
+        escalate_to_human=True,
+    )
+
+
+def validate_or_fallback(
+    raw_output: str,
+    fallback_message: str | None = None,
+) -> tuple[PolicyAssistantResponse, bool]:
+    """Validate raw model output, returning ``(response, is_valid)``.
+
+    When validation fails, returns a safe escalated fallback response and
+    ``is_valid=False`` so callers never display malformed output as a valid answer.
+    """
+    try:
+        return validate_policy_response(raw_output), True
+    except ResponseValidationError:
+        return build_safe_fallback_response(fallback_message), False

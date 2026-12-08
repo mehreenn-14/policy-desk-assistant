@@ -1,4 +1,4 @@
-"""Initial Streamlit frontend foundation for Policy Desk Assistant."""
+"""Streamlit frontend for Policy Desk Assistant (Northfield Institute)."""
 
 from __future__ import annotations
 
@@ -77,21 +77,21 @@ CUSTOM_CSS = """
         background-color: var(--surface-navy);
         border: 1px solid var(--border-subtle);
         border-radius: 10px;
-        padding: 1.5rem 1.75rem;
+        padding: 1.25rem 1.5rem;
         margin-bottom: 1.25rem;
     }
 
     .ni-panel-title {
-        font-size: 1.05rem;
+        font-size: 1.02rem;
         font-weight: 600;
         color: var(--text-primary);
-        margin-bottom: 0.5rem;
+        margin-bottom: 0.4rem;
     }
 
     .ni-panel-text {
-        font-size: 0.94rem;
+        font-size: 0.92rem;
         color: var(--text-muted);
-        line-height: 1.6;
+        line-height: 1.55;
         margin: 0;
     }
 
@@ -103,6 +103,38 @@ CUSTOM_CSS = """
         font-size: 0.86rem;
         color: var(--text-muted);
         line-height: 1.5;
+        margin-top: 1.25rem;
+    }
+
+    .ni-meta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-top: 0.65rem;
+        font-size: 0.82rem;
+    }
+
+    .ni-badge {
+        background-color: var(--surface-elevated);
+        border: 1px solid var(--border-subtle);
+        border-radius: 6px;
+        padding: 0.2rem 0.55rem;
+        color: var(--text-muted);
+    }
+
+    .ni-badge-gold {
+        border-color: var(--accent-gold);
+        color: var(--accent-gold);
+    }
+
+    .ni-escalation {
+        margin-top: 0.65rem;
+        padding: 0.6rem 0.85rem;
+        background-color: #2A1F2D;
+        border: 1px solid #C8A96A;
+        border-radius: 6px;
+        font-size: 0.86rem;
+        color: #F6DFB5;
     }
 
     .ni-status-ok {
@@ -145,6 +177,38 @@ def fetch_backend_health(backend_url: str) -> dict[str, Any] | None:
         return None
 
 
+def ask_backend_policy(
+    backend_url: str,
+    question: str,
+    history: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Send a policy question and session history to the FastAPI /api/chat/ask endpoint."""
+    url = f"{backend_url.rstrip('/')}/api/chat/ask"
+    payload = {
+        "question": question,
+        "history": history,
+    }
+    try:
+        response = httpx.post(url, json=payload, timeout=45.0)
+        response.raise_for_status()
+        data = response.json()
+        if isinstance(data, dict) and {"answer", "sources", "confidence", "escalate_to_human"} <= set(data.keys()):
+            return data
+    except (httpx.HTTPError, ValueError):
+        pass
+
+    return {
+        "answer": (
+            "The Policy Desk backend service could not be reached or returned an "
+            "unexpected error. Please verify the FastAPI server is running or contact "
+            "Northfield Institute Student Policy Services."
+        ),
+        "sources": [],
+        "confidence": "low",
+        "escalate_to_human": True,
+    }
+
+
 def init_session_state() -> None:
     """Initialize session-only conversation state."""
     if "messages" not in st.session_state:
@@ -156,8 +220,46 @@ def reset_conversation() -> None:
     st.session_state.messages = []
 
 
+def _render_assistant_message(message: dict[str, Any]) -> None:
+    """Render an assistant message along with its structured sources, confidence, and escalation."""
+    st.markdown(message.get("content", ""))
+
+    sources = message.get("sources") or []
+    confidence = str(message.get("confidence", "low")).lower()
+    escalate = bool(message.get("escalate_to_human", False))
+
+    if sources:
+        st.markdown("**Policy Sources:**")
+        for src in sources:
+            doc = src.get("document", "Unknown Policy")
+            sec = src.get("section", "N/A")
+            st.markdown(f"- {doc} — Section `{sec}`")
+    else:
+        st.caption("Sources: No supporting public policy sections cited.")
+
+    st.markdown(
+        f"""
+        <div class="ni-meta-row">
+            <span class="ni-badge ni-badge-gold">Confidence: {confidence.upper()}</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if escalate:
+        st.markdown(
+            """
+            <div class="ni-escalation">
+                <strong>Human Review Recommended:</strong>
+                This response has been flagged for escalation to Northfield Institute Student Policy Services.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+
 def render_app() -> None:
-    """Render the Phase 1 Policy Desk Assistant interface."""
+    """Render the Policy Desk Assistant Streamlit interface."""
     settings = get_settings()
     backend_url = os.getenv("BACKEND_URL", settings.backend_url)
 
@@ -185,11 +287,13 @@ def render_app() -> None:
         if st.button("New Conversation", key="new_conversation_btn"):
             reset_conversation()
             st.toast("Conversation session cleared.")
+            st.rerun()
 
         st.markdown("---")
 
         health = fetch_backend_health(backend_url)
         if health and health.get("status") == "ok":
+            model_name = health.get("gemini_model", settings.gemini_model_id)
             st.markdown(
                 f"""
                 <div style="font-size: 0.85rem; color: #9FB0CC; margin-bottom: 0.25rem;">
@@ -197,7 +301,8 @@ def render_app() -> None:
                 </div>
                 <div class="ni-status-ok">Connected (Healthy)</div>
                 <div style="font-size: 0.8rem; color: #9FB0CC; margin-top: 0.35rem;">
-                    Endpoint: <code>{backend_url}</code>
+                    Endpoint: <code>{backend_url}</code><br/>
+                    Model: <code>{model_name}</code>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -222,6 +327,7 @@ def render_app() -> None:
             <div style="font-size: 0.82rem; color: #9FB0CC; line-height: 1.5;">
                 <strong>Session Privacy</strong><br/>
                 Conversation history is session-only and is not permanently stored.
+                Click <em>New Conversation</em> to start a fresh session.
             </div>
             """,
             unsafe_allow_html=True,
@@ -240,24 +346,56 @@ def render_app() -> None:
         unsafe_allow_html=True,
     )
 
-    st.markdown(
-        """
-        <div class="ni-panel">
-            <div class="ni-panel-title">Chat Workspace (Foundation Placeholder)</div>
-            <p class="ni-panel-text">
-                This is the Phase 1 visual and structural foundation for the Policy Desk Assistant.
-                Policy document retrieval, Gemini answer generation, structured source citations,
-                confidence indicators, and security layers will be connected in subsequent phases.
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    if not st.session_state.messages:
+        st.markdown(
+            """
+            <div class="ni-panel">
+                <div class="ni-panel-title">Ask a Policy Question</div>
+                <p class="ni-panel-text">
+                    Ask about Northfield Institute student policies such as attendance requirements,
+                    late submissions, assessments, tuition refunds, student leave, academic appeals,
+                    or student conduct. Responses are grounded in public policy documents and include
+                    structured source citations.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    st.chat_input(
-        "Policy Q&A will be enabled in a later phase...",
-        disabled=True,
-    )
+    for message in st.session_state.messages:
+        with st.chat_message(message["role"]):
+            if message["role"] == "assistant":
+                _render_assistant_message(message)
+            else:
+                st.markdown(message["content"])
+
+    prompt = st.chat_input("Ask a question about Northfield Institute policies...")
+    if prompt and prompt.strip():
+        cleaned_prompt = prompt.strip()
+
+        # Build session-only history from prior turns before appending the current question.
+        prior_history = [
+            {"role": msg["role"], "content": msg["content"]}
+            for msg in st.session_state.messages
+            if msg.get("role") in {"user", "assistant"} and msg.get("content")
+        ]
+
+        st.session_state.messages.append({"role": "user", "content": cleaned_prompt})
+        with st.chat_message("user"):
+            st.markdown(cleaned_prompt)
+
+        with st.chat_message("assistant"):
+            with st.spinner("Checking public policies and generating response..."):
+                result = ask_backend_policy(backend_url, cleaned_prompt, prior_history)
+            assistant_entry = {
+                "role": "assistant",
+                "content": result["answer"],
+                "sources": result.get("sources", []),
+                "confidence": result.get("confidence", "low"),
+                "escalate_to_human": bool(result.get("escalate_to_human", False)),
+            }
+            _render_assistant_message(assistant_entry)
+            st.session_state.messages.append(assistant_entry)
 
     st.markdown(
         """
