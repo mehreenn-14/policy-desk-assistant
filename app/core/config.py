@@ -1,10 +1,13 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 class Settings(BaseSettings):
@@ -35,6 +38,14 @@ class Settings(BaseSettings):
     streamlit_port: int = Field(default=8501, ge=1, le=65535)
 
     context_token_budget: int = Field(default=4000, ge=256)
+    public_knowledge_base_dir: str = Field(default="knowledge_base/public")
+
+    def resolved_public_kb_dir(self) -> Path:
+        """Return the absolute path to the configured public knowledge-base directory."""
+        candidate = Path(self.public_knowledge_base_dir)
+        if candidate.is_absolute():
+            return candidate
+        return (PROJECT_ROOT / candidate).resolve()
 
     def has_gemini_api_key(self) -> bool:
         """Return True if a non-placeholder Gemini API key is configured."""

@@ -16,7 +16,7 @@ The project is designed to demonstrate context engineering, keyword-based retrie
 | **Backend** | FastAPI + Uvicorn |
 | **Frontend** | Streamlit |
 | **AI Provider (planned)** | Google Gemini API (`gemini-3.8-flash`, configurable via environment variables) |
-| **Retrieval (planned)** | Keyword-based section retrieval (no vector database or embeddings) |
+| **Retrieval** | Keyword-based section retrieval (no vector database or embeddings) |
 | **Validation & Testing** | Pydantic, pydantic-settings, pytest, httpx |
 | **Environment** | Local Windows (PowerShell) |
 
@@ -33,9 +33,20 @@ The project is designed to demonstrate context engineering, keyword-based retrie
 - Single-command Windows PowerShell launcher (`run.ps1`) for FastAPI and Streamlit.
 - Foundation pytest suite (`tests/test_foundation.py`).
 
+**Phase 2: Fictional Policy Knowledge Base (Provisional — Awaiting User Review)**
+- 10 fictional student-facing Markdown policy documents in `knowledge_base/public/` (`POL-ADM-001` through `POL-CON-010`), including intentional Old vs. Current Refund Policy conflict fixtures (`POL-REF-005` and `POL-REF-006`) and an isolated indirect prompt-injection test artifact (`POL-ASM-003` Section `3.2`).
+- 1 confidential internal staff contact sheet (`INT-DIR-001`) isolated in `knowledge_base/restricted/staff_contact_sheet.md`.
+- Knowledge-base validation test suite (`tests/test_knowledge_base.py`).
+
+**Phase 3: Policy Retrieval and Citation Engine (Implemented)**
+- Modular public-only document loader and Markdown metadata/section parser (`app/services/retrieval/loader.py`).
+- Typed Pydantic retrieval models preserving Document ID, Title, Section Number, Heading, Approval Date, Effective Date, and Status (`app/services/retrieval/models.py`).
+- Deterministic keyword-based section retrieval engine with heading/title weighting, smoothed IDF, weak-match rejection, and explicit no-relevant-source handling (`app/services/retrieval/engine.py`).
+- Date- and metadata-driven conflict resolution implementing *"the newest valid approved policy wins"* with historical query support and ambiguity detection (`app/services/retrieval/conflict.py`).
+- FastAPI retrieval endpoint `POST /api/retrieval/search` (`app/backend/api/retrieval.py`).
+- Retrieval, conflict-resolution, confidential-isolation, and API test suite (`tests/test_retrieval.py`).
+
 **Not Yet Implemented (Planned for Later Phases)**
-- Fictional policy documents and restricted fixtures (`knowledge_base/`).
-- Keyword-based retrieval engine and policy conflict resolution.
 - Google Gemini API integration and context assembly/trimming.
 - Four-layer security architecture and structured AI response validation.
 - Full interactive chat, citations, confidence, and escalation UI.
@@ -101,3 +112,7 @@ All project documentation and reports are stored in [`reports/`](reports/):
 - [Project Blueprint](reports/PROJECT_BLUEPRINT.md) — Complete approved project specification.
 - [Decision Log](reports/DECISION_LOG.md) — Approved architectural, technical, security, evaluation, design, and submission decisions.
 - [Phase 1 Foundation Report](reports/PHASE_1_FOUNDATION.md) — Phase 1 implementation details, dependencies, verification results, and remaining scope.
+- [Knowledge Base Inventory](reports/KNOWLEDGE_BASE_INVENTORY.md) — Provisional inventory of public policy documents and restricted test fixture.
+- [Phase 2 Knowledge Base Review](reports/PHASE_2_KNOWLEDGE_BASE_REVIEW.md) — Provisional Phase 2 review report (awaiting user approval).
+- [Retrieval and Citations Documentation](reports/RETRIEVAL_AND_CITATIONS.md) — Phase 3 retrieval architecture, ranking, conflict resolution, and API reference.
+- [Phase 3 Implementation Report](reports/PHASE_3_IMPLEMENTATION.md) — Phase 3 implementation summary, beginner-friendly algorithm guide, and test results.
