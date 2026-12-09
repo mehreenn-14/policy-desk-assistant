@@ -60,8 +60,14 @@ The project is designed to demonstrate context engineering, keyword-based retrie
 - **Layer 4 — Access Control & Audit Logging (`app/services/security/access_control.py`, `audit_logger.py`, `retrieval/loader.py`):** Programmatic restricted-document isolation and metadata-only `SEC-05` audit logging without secrets, raw prompts, conversations, or PII.
 - Dedicated Phase 5 security test suite (`tests/test_security.py`).
 
+**Phase 6: Evaluation and Security Benchmarking (Implemented)**
+- Reproducible 30-case evaluation framework (`evaluation/`) comparing simulated pre-hardening Baseline mode (four security layers disabled inside the isolated evaluation harness) against the actual Phase 5.1 Hardened `PolicyAssistantService`.
+- Structured dataset (`evaluation/dataset.py`) with 15 normal policy questions (Group A) and 15 adversarial security cases (Group B) using deterministic mocked Gemini fixtures and 100% fictional policy data.
+- Single-command evaluation runner (`python -m evaluation.run`) generating `evaluation/results/latest_results.json` and `reports/EVALUATION_REPORT.md`.
+- Dedicated Phase 6 automated evaluation test suite (`tests/test_evaluation.py`).
+
 **Not Yet Implemented (Planned for Later Phases)**
-- 30-case Baseline vs. Hardened evaluation suite, comparison report, and one-page PDF report.
+- One-page PDF report.
 - Final premium UI polish and genuine screenshot evidence capture.
 
 ---
@@ -115,6 +121,14 @@ Start the Streamlit frontend in Terminal 2:
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
+## Running Evaluation (Baseline vs. Hardened Benchmark)
+
+```powershell
+.\.venv\Scripts\python.exe -m evaluation.run
+```
+
+This runs all 30 deterministic evaluation cases (15 normal + 15 adversarial) under both simulated pre-hardening Baseline mode and the Phase 5.1 Hardened pipeline, writing machine-readable results to [`evaluation/results/latest_results.json`](evaluation/results/latest_results.json) and regenerating [`reports/EVALUATION_REPORT.md`](reports/EVALUATION_REPORT.md).
+
 ---
 
 ## Project Documentation
@@ -136,3 +150,7 @@ All project documentation and reports are stored in [`reports/`](reports/):
 - [Threat Model](reports/THREAT_MODEL.md) — Protected assets, threat matrix (T-01 to T-09), and mitigations.
 - [Security Testing Report](reports/SECURITY_TESTING.md) — Phase 5 security test categories, false-positive checks, and complete test results.
 - [Phase 5 Implementation Report](reports/PHASE_5_IMPLEMENTATION.md) — Phase 5 security hardening summary and verification checklist.
+- [Citation Integrity Review](reports/CITATION_INTEGRITY_REVIEW.md) — Phase 5 citation-boundary review and Phase 5.1 post-fix verification.
+- [Phase 5.1 Implementation Report](reports/PHASE_5_1_IMPLEMENTATION.md) — Targeted citation integrity and policy validity corrections.
+- [Evaluation Report](reports/EVALUATION_REPORT.md) — Phase 6 30-case Baseline vs. Hardened benchmark results, leakage analysis, and citation-integrity verification.
+- [Phase 6 Implementation Report](reports/PHASE_6_IMPLEMENTATION.md) — Phase 6 evaluation architecture, dataset composition, test results, and known limitations.
