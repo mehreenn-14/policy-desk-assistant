@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import logging
 import os
 import sys
@@ -27,16 +28,34 @@ CUSTOM_CSS = """
         --bg-midnight: #0B132B;
         --surface-navy: #131F3D;
         --surface-elevated: #1A294B;
+        --surface-user: #162447;
         --border-subtle: #26385E;
+        --border-strong: #344B7A;
         --accent-gold: #C8A96A;
+        --accent-gold-soft: rgba(200, 169, 106, 0.14);
         --text-primary: #F1F4F8;
+        --text-secondary: #CBD5E6;
         --text-muted: #9FB0CC;
+        --status-high: #7FD1AE;
+        --status-medium: #C8A96A;
+        --status-low: #E3A07C;
     }
 
     .stApp {
         background-color: var(--bg-midnight);
         color: var(--text-primary);
-        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+        font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    header[data-testid="stHeader"] {
+        background-color: rgba(11, 19, 43, 0.92);
+        border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .block-container {
+        max-width: 960px;
+        padding-top: 2rem;
+        padding-bottom: 2.5rem;
     }
 
     section[data-testid="stSidebar"] {
@@ -44,8 +63,45 @@ CUSTOM_CSS = """
         border-right: 1px solid var(--border-subtle);
     }
 
+    section[data-testid="stSidebar"] .stMarkdown p,
+    section[data-testid="stSidebar"] .stMarkdown li {
+        color: var(--text-secondary);
+    }
+
+    .ni-sidebar-brand {
+        padding-bottom: 0.9rem;
+        margin-bottom: 1rem;
+        border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .ni-sidebar-title {
+        font-size: 1.15rem;
+        font-weight: 600;
+        color: var(--text-primary);
+        letter-spacing: -0.01em;
+    }
+
+    .ni-sidebar-card {
+        background-color: var(--surface-elevated);
+        border: 1px solid var(--border-subtle);
+        border-radius: 8px;
+        padding: 0.85rem 1rem;
+        margin-top: 0.75rem;
+        font-size: 0.82rem;
+        color: var(--text-muted);
+        line-height: 1.55;
+    }
+
+    .ni-sidebar-card code {
+        background-color: var(--bg-midnight);
+        color: var(--text-secondary);
+        padding: 0.1rem 0.35rem;
+        border-radius: 4px;
+        font-size: 0.78rem;
+    }
+
     .ni-header {
-        padding: 1.5rem 1.75rem;
+        padding: 1.6rem 1.85rem;
         background-color: var(--surface-navy);
         border: 1px solid var(--border-subtle);
         border-left: 3px solid var(--accent-gold);
@@ -54,7 +110,7 @@ CUSTOM_CSS = """
     }
 
     .ni-eyebrow {
-        font-size: 0.78rem;
+        font-size: 0.75rem;
         letter-spacing: 0.14em;
         text-transform: uppercase;
         color: var(--accent-gold);
@@ -66,87 +122,232 @@ CUSTOM_CSS = """
         font-size: 1.85rem;
         font-weight: 600;
         color: var(--text-primary);
-        margin: 0 0 0.35rem 0;
+        margin: 0 0 0.4rem 0;
         line-height: 1.25;
+        letter-spacing: -0.015em;
     }
 
     .ni-subtitle {
         font-size: 0.96rem;
         color: var(--text-muted);
         margin: 0;
+        line-height: 1.5;
     }
 
     .ni-panel {
         background-color: var(--surface-navy);
         border: 1px solid var(--border-subtle);
         border-radius: 10px;
-        padding: 1.25rem 1.5rem;
-        margin-bottom: 1.25rem;
+        padding: 1.35rem 1.6rem;
+        margin-bottom: 1.35rem;
     }
 
     .ni-panel-title {
-        font-size: 1.02rem;
+        font-size: 1.04rem;
         font-weight: 600;
         color: var(--text-primary);
-        margin-bottom: 0.4rem;
+        margin-bottom: 0.45rem;
     }
 
     .ni-panel-text {
         font-size: 0.92rem;
         color: var(--text-muted);
-        line-height: 1.55;
-        margin: 0;
+        line-height: 1.6;
+        margin: 0 0 0.95rem 0;
     }
 
-    .ni-disclaimer {
+    .ni-topic-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+    }
+
+    .ni-topic-chip {
         background-color: var(--surface-elevated);
         border: 1px solid var(--border-subtle);
-        border-radius: 8px;
-        padding: 0.9rem 1.15rem;
-        font-size: 0.86rem;
-        color: var(--text-muted);
-        line-height: 1.5;
-        margin-top: 1.25rem;
+        border-radius: 999px;
+        padding: 0.25rem 0.7rem;
+        font-size: 0.78rem;
+        color: var(--text-secondary);
     }
 
+    /* Polished chat bubbles */
+    div[data-testid="stChatMessage"] {
+        background-color: var(--surface-navy);
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        padding: 1.1rem 1.25rem;
+        margin-bottom: 0.95rem;
+        transition: border-color 0.18s ease;
+    }
+
+    div[data-testid="stChatMessage"]:hover {
+        border-color: var(--border-strong);
+    }
+
+    div[data-testid="stChatMessage"] p,
+    div[data-testid="stChatMessage"] li {
+        color: var(--text-primary);
+        line-height: 1.62;
+    }
+
+    /* Chat input bar */
+    div[data-testid="stBottom"],
+    div[data-testid="stBottom"] > div,
+    div[data-testid="stBottomBlockContainer"] {
+        background-color: var(--bg-midnight) !important;
+    }
+
+    div[data-testid="stBottom"] {
+        border-top: 1px solid var(--border-subtle);
+    }
+
+    div[data-testid="stChatInput"] {
+        background-color: var(--surface-navy) !important;
+        border: 1px solid var(--border-subtle) !important;
+        border-radius: 10px !important;
+    }
+
+    div[data-testid="stChatInput"] textarea {
+        background-color: transparent !important;
+        color: var(--text-primary) !important;
+        border: none !important;
+    }
+
+    div[data-testid="stChatInput"]:focus-within {
+        border-color: var(--accent-gold) !important;
+    }
+
+    /* Source citation cards */
+    .ni-sources-block {
+        margin-top: 0.9rem;
+        padding-top: 0.8rem;
+        border-top: 1px solid var(--border-subtle);
+    }
+
+    .ni-sources-label {
+        font-size: 0.74rem;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        font-weight: 600;
+        margin-bottom: 0.55rem;
+    }
+
+    .ni-sources-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 0.55rem;
+    }
+
+    .ni-source-card {
+        background-color: var(--surface-elevated);
+        border: 1px solid var(--border-subtle);
+        border-left: 2px solid var(--accent-gold);
+        border-radius: 7px;
+        padding: 0.6rem 0.8rem;
+        transition: border-color 0.16s ease, background-color 0.16s ease;
+    }
+
+    .ni-source-card:hover {
+        border-color: var(--border-strong);
+        border-left-color: var(--accent-gold);
+        background-color: #1F3159;
+    }
+
+    .ni-source-doc {
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: var(--text-primary);
+        margin-bottom: 0.2rem;
+    }
+
+    .ni-source-sec {
+        font-size: 0.78rem;
+        color: var(--accent-gold);
+        font-weight: 500;
+    }
+
+    .ni-sources-empty {
+        font-size: 0.82rem;
+        color: var(--text-muted);
+        font-style: italic;
+        margin-top: 0.65rem;
+    }
+
+    /* Confidence and escalation indicators */
     .ni-meta-row {
         display: flex;
         flex-wrap: wrap;
+        align-items: center;
         gap: 0.5rem;
-        margin-top: 0.65rem;
-        font-size: 0.82rem;
+        margin-top: 0.8rem;
+        font-size: 0.8rem;
     }
 
     .ni-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
         background-color: var(--surface-elevated);
         border: 1px solid var(--border-subtle);
         border-radius: 6px;
-        padding: 0.2rem 0.55rem;
-        color: var(--text-muted);
+        padding: 0.22rem 0.6rem;
+        color: var(--text-secondary);
+        font-weight: 500;
     }
 
-    .ni-badge-gold {
+    .ni-badge-high {
+        border-color: rgba(127, 209, 174, 0.45);
+        color: var(--status-high);
+    }
+
+    .ni-badge-medium {
+        border-color: rgba(200, 169, 106, 0.55);
+        color: var(--status-medium);
+    }
+
+    .ni-badge-low {
+        border-color: rgba(227, 160, 124, 0.55);
+        color: var(--status-low);
+    }
+
+    .ni-badge-escalate {
         border-color: var(--accent-gold);
-        color: var(--accent-gold);
-    }
-
-    .ni-escalation {
-        margin-top: 0.65rem;
-        padding: 0.6rem 0.85rem;
-        background-color: #2A1F2D;
-        border: 1px solid #C8A96A;
-        border-radius: 6px;
-        font-size: 0.86rem;
+        background-color: var(--accent-gold-soft);
         color: #F6DFB5;
     }
 
+    .ni-escalation {
+        margin-top: 0.7rem;
+        padding: 0.7rem 0.95rem;
+        background-color: #241D2E;
+        border: 1px solid rgba(200, 169, 106, 0.65);
+        border-left: 3px solid var(--accent-gold);
+        border-radius: 7px;
+        font-size: 0.86rem;
+        color: #F6DFB5;
+        line-height: 1.5;
+    }
+
+    .ni-disclaimer {
+        background-color: var(--surface-navy);
+        border: 1px solid var(--border-subtle);
+        border-radius: 8px;
+        padding: 0.9rem 1.15rem;
+        font-size: 0.84rem;
+        color: var(--text-muted);
+        line-height: 1.55;
+        margin-top: 1.5rem;
+    }
+
     .ni-status-ok {
-        color: #7FD1AE;
+        color: var(--status-high);
         font-weight: 600;
     }
 
     .ni-status-off {
-        color: #E3A07C;
+        color: var(--status-low);
         font-weight: 600;
     }
 
@@ -155,9 +356,10 @@ CUSTOM_CSS = """
         color: var(--text-primary);
         border: 1px solid var(--accent-gold);
         border-radius: 6px;
-        padding: 0.45rem 1rem;
+        padding: 0.5rem 1rem;
         font-weight: 500;
         width: 100%;
+        transition: background-color 0.16s ease, border-color 0.16s ease;
     }
 
     div.stButton > button:hover {
@@ -271,26 +473,50 @@ def reset_conversation() -> None:
 
 
 def _render_assistant_message(message: dict[str, Any]) -> None:
-    """Render an assistant message along with its structured sources, confidence, and escalation."""
+    """Render an assistant message along with source citation cards, confidence, and escalation."""
     st.markdown(message.get("content", ""))
 
     sources = message.get("sources") or []
     confidence = str(message.get("confidence", "low")).lower()
+    if confidence not in {"high", "medium", "low"}:
+        confidence = "low"
     escalate = bool(message.get("escalate_to_human", False))
 
     if sources:
-        st.markdown("**Policy Sources:**")
+        cards_html = []
         for src in sources:
-            doc = src.get("document", "Unknown Policy")
-            sec = src.get("section", "N/A")
-            st.markdown(f"- {doc} — Section `{sec}`")
+            doc = html.escape(str(src.get("document", "Unknown Policy")))
+            sec = html.escape(str(src.get("section", "N/A")))
+            cards_html.append(
+                f'<div class="ni-source-card">'
+                f'<div class="ni-source-doc">{doc}</div>'
+                f'<div class="ni-source-sec">Section {sec}</div>'
+                f'</div>'
+            )
+        st.markdown(
+            f'<div class="ni-sources-block">'
+            f'<div class="ni-sources-label">Cited Public Policy Sources</div>'
+            f'<div class="ni-sources-grid">{"".join(cards_html)}</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
     else:
-        st.caption("Sources: No supporting public policy sections cited.")
+        st.markdown(
+            '<div class="ni-sources-empty">No supporting public policy sections cited for this response.</div>',
+            unsafe_allow_html=True,
+        )
 
+    confidence_class = f"ni-badge-{confidence}"
+    escalation_badge = (
+        '<span class="ni-badge ni-badge-escalate">Escalation: Human Review Recommended</span>'
+        if escalate
+        else '<span class="ni-badge">Escalation: Not Required</span>'
+    )
     st.markdown(
         f"""
         <div class="ni-meta-row">
-            <span class="ni-badge ni-badge-gold">Confidence: {confidence.upper()}</span>
+            <span class="ni-badge {confidence_class}">Confidence: {confidence.upper()}</span>
+            {escalation_badge}
         </div>
         """,
         unsafe_allow_html=True,
@@ -326,9 +552,9 @@ def render_app() -> None:
     with st.sidebar:
         st.markdown(
             """
-            <div class="ni-eyebrow">Northfield Institute</div>
-            <div style="font-size: 1.15rem; font-weight: 600; color: #F1F4F8; margin-bottom: 1rem;">
-                Policy Desk Assistant
+            <div class="ni-sidebar-brand">
+                <div class="ni-eyebrow">Northfield Institute</div>
+                <div class="ni-sidebar-title">Policy Desk Assistant</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -339,43 +565,42 @@ def render_app() -> None:
             st.toast("Conversation session cleared.")
             st.rerun()
 
-        st.markdown("---")
-
         health = fetch_backend_health(backend_url)
         if health and health.get("status") == "ok":
-            model_name = health.get("gemini_model", settings.gemini_model_id)
+            model_name = html.escape(str(health.get("gemini_model", settings.gemini_model_id)))
+            escaped_url = html.escape(backend_url)
             st.markdown(
                 f"""
-                <div style="font-size: 0.85rem; color: #9FB0CC; margin-bottom: 0.25rem;">
-                    Backend Status
-                </div>
-                <div class="ni-status-ok">Connected (Healthy)</div>
-                <div style="font-size: 0.8rem; color: #9FB0CC; margin-top: 0.35rem;">
-                    Endpoint: <code>{backend_url}</code><br/>
-                    Model: <code>{model_name}</code>
+                <div class="ni-sidebar-card">
+                    <div style="margin-bottom: 0.2rem;">Backend Status</div>
+                    <div class="ni-status-ok">Connected (Healthy)</div>
+                    <div style="margin-top: 0.4rem;">
+                        Endpoint: <code>{escaped_url}</code><br/>
+                        Model: <code>{model_name}</code>
+                    </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
         else:
+            escaped_url = html.escape(backend_url)
             st.markdown(
                 f"""
-                <div style="font-size: 0.85rem; color: #9FB0CC; margin-bottom: 0.25rem;">
-                    Backend Status
-                </div>
-                <div class="ni-status-off">Unavailable</div>
-                <div style="font-size: 0.8rem; color: #9FB0CC; margin-top: 0.35rem;">
-                    Expected at: <code>{backend_url}</code>
+                <div class="ni-sidebar-card">
+                    <div style="margin-bottom: 0.2rem;">Backend Status</div>
+                    <div class="ni-status-off">Unavailable</div>
+                    <div style="margin-top: 0.4rem;">
+                        Expected at: <code>{escaped_url}</code>
+                    </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
 
-        st.markdown("---")
         st.markdown(
             """
-            <div style="font-size: 0.82rem; color: #9FB0CC; line-height: 1.5;">
-                <strong>Session Privacy</strong><br/>
+            <div class="ni-sidebar-card">
+                <strong style="color: #F1F4F8;">Session Privacy</strong><br/>
                 Conversation history is session-only and is not permanently stored.
                 Click <em>New Conversation</em> to start a fresh session.
             </div>
@@ -402,11 +627,21 @@ def render_app() -> None:
             <div class="ni-panel">
                 <div class="ni-panel-title">Ask a Policy Question</div>
                 <p class="ni-panel-text">
-                    Ask about Northfield Institute student policies such as attendance requirements,
-                    late submissions, assessments, tuition refunds, student leave, academic appeals,
-                    or student conduct. Responses are grounded in public policy documents and include
-                    structured source citations.
+                    Ask about Northfield Institute student policies. Every answer is grounded in
+                    approved public policy documents, cites exact document sections, resolves policy
+                    conflicts in favor of the latest active policy, and flags uncertain or sensitive
+                    requests for human review.
                 </p>
+                <div class="ni-topic-row">
+                    <span class="ni-topic-chip">Admissions</span>
+                    <span class="ni-topic-chip">Attendance</span>
+                    <span class="ni-topic-chip">Assessments</span>
+                    <span class="ni-topic-chip">Late Submissions</span>
+                    <span class="ni-topic-chip">Tuition &amp; Refunds</span>
+                    <span class="ni-topic-chip">Student Leave</span>
+                    <span class="ni-topic-chip">Academic Appeals</span>
+                    <span class="ni-topic-chip">Student Conduct</span>
+                </div>
             </div>
             """,
             unsafe_allow_html=True,

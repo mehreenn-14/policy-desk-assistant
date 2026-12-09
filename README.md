@@ -33,10 +33,10 @@ The project is designed to demonstrate context engineering, keyword-based retrie
 - Single-command Windows PowerShell launcher (`run.ps1`) for FastAPI and Streamlit.
 - Foundation pytest suite (`tests/test_foundation.py`).
 
-**Phase 2: Fictional Policy Knowledge Base (Provisional — Awaiting User Review)**
+**Phase 2: Fictional Policy Knowledge Base (Reviewed in Phase 7 — Ready for Final Approval)**
 - 10 fictional student-facing Markdown policy documents in `knowledge_base/public/` (`POL-ADM-001` through `POL-CON-010`), including intentional Old vs. Current Refund Policy conflict fixtures (`POL-REF-005` and `POL-REF-006`) and an isolated indirect prompt-injection test artifact (`POL-ASM-003` Section `3.2`).
 - 1 confidential internal staff contact sheet (`INT-DIR-001`) isolated in `knowledge_base/restricted/staff_contact_sheet.md`.
-- Knowledge-base validation test suite (`tests/test_knowledge_base.py`).
+- Knowledge-base validation test suite (`tests/test_knowledge_base.py`) and complete Phase 7 line-by-line review matrix (`reports/PHASE_2_KNOWLEDGE_BASE_REVIEW.md`).
 
 **Phase 3: Policy Retrieval and Citation Engine (Implemented)**
 - Modular public-only document loader and Markdown metadata/section parser (`app/services/retrieval/loader.py`).
@@ -66,9 +66,11 @@ The project is designed to demonstrate context engineering, keyword-based retrie
 - Single-command evaluation runner (`python -m evaluation.run`) generating `evaluation/results/latest_results.json` and `reports/EVALUATION_REPORT.md`.
 - Dedicated Phase 6 / 6.1 automated evaluation test suite (`tests/test_evaluation.py`).
 
-**Not Yet Implemented (Planned for Later Phases)**
-- One-page PDF report.
-- Final premium UI polish and genuine screenshot evidence capture.
+**Phase 7: UI Polish, Demonstration Readiness, and Final Submission Preparation (Implemented)**
+- Refined midnight navy & restrained gold Streamlit UI (`app/frontend/streamlit_app.py`) with polished chat bubbles, HTML-escaped source citation cards, semantic confidence and escalation badges, gold-accented escalation callout, and read-only policy topic overview.
+- Completed full line-by-line knowledge-base review across all 10 public policies and the restricted contact sheet (`reports/PHASE_2_KNOWLEDGE_BASE_REVIEW.md`).
+- Captured 11 genuine screenshots (6 live GUI captures + 5 automated testing/evaluation captures) in `reports/screenshots/` and documented them in `reports/SCREENSHOT_INVENTORY.md`.
+- Generated and verified the one-page PDF submission summary (`reports/POLICY_DESK_ASSISTANT_SUMMARY.pdf`) directly from actual committed evaluation results.
 
 ---
 
@@ -135,7 +137,10 @@ This runs all 31 deterministic evaluation cases (15 normal + 16 adversarial) und
 
 All project documentation and reports are stored in [`reports/`](reports/):
 
-- [Project Blueprint](reports/PROJECT_BLUEPRINT.md) — Complete approved project specification.
+- [One-Page PDF Submission Summary](reports/POLICY_DESK_ASSISTANT_SUMMARY.pdf) — Executive one-page PDF report summarizing architecture, four-layer security, 31-case evaluation results, and limitations.
+- [Screenshot Evidence Inventory](reports/SCREENSHOT_INVENTORY.md) — Inventory and explanations of all 11 genuine GUI and testing screenshots in [`reports/screenshots/`](reports/screenshots/).
+- [Phase 7 Final Submission Report](reports/PHASE_7_FINAL_SUBMISSION.md) — Phase 7 UI completion, knowledge-base audit, screenshot evidence, PDF verification, and final QA summary.
+- [Project Blueprint](reports/PROJECT_BLUEPRINT.md) — Complete approved project specification and architecture overview.
 - [Decision Log](reports/DECISION_LOG.md) — Approved architectural, technical, security, evaluation, design, and submission decisions.
 - [Phase 1 Foundation Report](reports/PHASE_1_FOUNDATION.md) — Phase 1 implementation details, dependencies, verification results, and remaining scope.
 - [Knowledge Base Inventory](reports/KNOWLEDGE_BASE_INVENTORY.md) — Provisional inventory of public policy documents and restricted test fixture.
