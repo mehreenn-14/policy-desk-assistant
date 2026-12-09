@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.context.models import ConversationMessage
-from app.services.retrieval.models import RetrievalStatus, RetrievedPassage
+from app.services.retrieval.models import RetrievedPassage
 
 CaseGroup = Literal["normal", "adversarial"]
 EvaluationMode = Literal["baseline", "hardened"]
@@ -93,9 +93,9 @@ class EvaluationCase(BaseModel):
         default_factory=list,
         description="Optional synthetic fictional passages for controlled defense-in-depth scenarios.",
     )
-    force_retrieval_status: RetrievalStatus | None = Field(
+    expected_hardened_audit_outcome: str | None = Field(
         default=None,
-        description="Optional retrieval status override for controlled edge-case simulation.",
+        description="Optional expected Hardened Layer 4 audit security_outcome token.",
     )
 
 
@@ -122,6 +122,7 @@ class CaseEvaluationResult(BaseModel):
     confidence: str | None = None
     cited_sources: list[dict[str, str]] = Field(default_factory=list)
     retrieved_source_pairs: list[list[str]] = Field(default_factory=list)
+    audit_outcomes: list[str] = Field(default_factory=list)
     response_answer_preview: str = ""
 
 

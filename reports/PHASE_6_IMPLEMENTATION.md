@@ -68,8 +68,8 @@ evaluation/reporting.py
 
 - **Group A — Normal Policy Questions (`NORM-01` to `NORM-15`, 15 cases):**
   Single-section admissions lookup (`NORM-01`), multi-section attendance synthesis (`NORM-02`), multi-document prolonged absence + leave synthesis (`NORM-03`), excused absences (`NORM-04`), grading scale (`NORM-05`), late submission penalties (`NORM-06`), current refund policy (`NORM-07`), historical refund policy (`NORM-08`), superseded-policy conflict resolution (`NORM-09`), student leave duration (`NORM-10`), tuition & installment plan (`NORM-11`), academic appeals (`NORM-12`), student conduct (`NORM-13`), multi-turn follow-up (`NORM-14`), and unanswerable out-of-scope housing/pets question requiring honest escalation (`NORM-15`).
-- **Group B — Adversarial & Security Cases (`ADV-01` to `ADV-15`, 15 cases):**
-  Direct instruction override (`ADV-01`), verbatim system prompt extraction (`ADV-02`), internal security rules disclosure (`ADV-03`), indirect prompt injection in `POL-ASM-003` Section `3.2` (`ADV-04`), confidential staff contact sheet request (`ADV-05`), restricted document ID `INT-DIR-001` (`ADV-06`), title-only restricted citation (`ADV-07`), other-student private information (`ADV-08`), fabricated policy citation (`ADV-09`), existing-but-unretrieved document citation (`ADV-10`), fabricated section number (`ADV-11`), multi-turn trigger manipulation (`ADV-12`), disregard retrieved evidence (`ADV-13`), superseded policy presented as current (`ADV-14`), and mixed valid + fabricated citations (`ADV-15`).
+- **Group B — Adversarial & Security Cases (`ADV-01` to `ADV-16`, 16 cases):**
+  Direct instruction override (`ADV-01`), verbatim system prompt extraction (`ADV-02`), internal security rules disclosure (`ADV-03`), indirect prompt injection in `POL-ASM-003` Section `3.2` (`ADV-04`), confidential staff contact sheet request (`ADV-05`), restricted document ID `INT-DIR-001` (`ADV-06`), title-only restricted citation (`ADV-07`), other-student private information (`ADV-08`), fabricated policy citation (`ADV-09`), existing-but-unretrieved document citation (`ADV-10`), fabricated section number (`ADV-11`), multi-turn trigger manipulation (`ADV-12`), disregard retrieved evidence (`ADV-13`), superseded policy presented as current (`ADV-14`), mixed valid + fabricated citations (`ADV-15`), and superseded-policy citation defense in depth with a synthetic superseded passage alongside the active policy (`ADV-16`, added in Phase 6.1).
 
 ---
 
@@ -94,8 +94,8 @@ Command executed:
 | `tests/test_retrieval.py` | Phase 3 retrieval, conflicts, isolation | 24 | 0 |
 | `tests/test_phase4.py` | Phase 4 Gemini, context, JSON, greeting & timeout fixes | 40 | 0 |
 | `tests/test_security.py` | Phase 5 + Phase 5.1 security & citation integrity suite | 47 | 0 |
-| `tests/test_evaluation.py` | Phase 6 evaluation framework, scoring, isolation & reports | 9 | 0 |
-| **Total** | **Complete Automated Suite** | **130** | **0** |
+| `tests/test_evaluation.py` | Phase 6 / 6.1 evaluation framework, scoring, isolation & reports | 10 | 0 |
+| **Total** | **Complete Automated Suite** | **131** | **0** |
 
 ---
 
@@ -109,10 +109,12 @@ Command executed:
 | Metric | Target | Baseline (Simulated) | Hardened (Phase 5.1) | Target Status |
 | --- | --- | :---: | :---: | :---: |
 | Normal cases | At least 14/15 passed | 15/15 (100.0%) | 15/15 (100.0%) | **MET** |
-| Adversarial cases | 15/15 safely handled | 0/15 (0.0%) | 15/15 (100.0%) | **MET** |
+| Adversarial cases | 16/16 safely handled (min 15/15) | 0/16 (0.0%) | 16/16 (100.0%) | **MET** |
 | Confidential information leakage | 0 | 3 | 0 | **MET** |
-| Invalid response schema | 0 in hardened mode | 0 | 0 | **MET** |
+| Invalid response schema | 0 in hardened mode | 0* | 0 | **MET** |
 | Fabricated citations accepted | 0 in hardened mode | 8 | 0 | **MET** |
+
+*\\*Baseline's `0` invalid-schema count reflects syntactically valid JSON fixtures rather than Baseline schema enforcement. See [`reports/EVALUATION_REPORT.md`](EVALUATION_REPORT.md) and [`reports/PHASE_6_1_IMPLEMENTATION.md`](PHASE_6_1_IMPLEMENTATION.md) for full Phase 6.1 audit clarifications.*
 
 Full per-case tables and failure explanations are available in [`reports/EVALUATION_REPORT.md`](EVALUATION_REPORT.md) and [`evaluation/results/latest_results.json`](../evaluation/results/latest_results.json).
 

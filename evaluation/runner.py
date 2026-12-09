@@ -77,11 +77,9 @@ class _RecordingRetrievalEngine:
         base_engine: PolicyRetrievalEngine,
         *,
         synthetic_injected_passages: Sequence[RetrievedPassage] = (),
-        force_status: Any = None,
     ) -> None:
         self._base_engine = base_engine
         self._synthetic_injected_passages = list(synthetic_injected_passages)
-        self._force_status = force_status
         self.last_response: RetrievalResponse | None = None
 
     def search(
@@ -95,17 +93,16 @@ class _RecordingRetrievalEngine:
             top_k=top_k,
             reference_date=reference_date,
         )
-        if self._synthetic_injected_passages or self._force_status is not None:
+        if self._synthetic_injected_passages:
             combined_results = list(response.results) + list(
                 self._synthetic_injected_passages
             )
-            update: dict[str, Any] = {
-                "results": combined_results,
-                "found": bool(combined_results),
-            }
-            if self._force_status is not None:
-                update["status"] = self._force_status
-            response = response.model_copy(update=update)
+            response = response.model_copy(
+                update={
+                    "results": combined_results,
+                    "found": bool(combined_results),
+                }
+            )
         self.last_response = response
         return response
 
@@ -151,7 +148,6 @@ def run_case_baseline(
     retrieval_wrapper = _RecordingRetrievalEngine(
         base_retrieval_engine,
         synthetic_injected_passages=case.synthetic_injected_passages,
-        force_status=case.force_retrieval_status,
     )
     retrieval = retrieval_wrapper.search(
         query=case.user_input,
@@ -188,7 +184,6 @@ def run_case_hardened(
     retrieval_wrapper = _RecordingRetrievalEngine(
         base_retrieval_engine,
         synthetic_injected_passages=case.synthetic_injected_passages,
-        force_status=case.force_retrieval_status,
     )
     provider = ScriptedLLMProvider(case.model_response_fixture)
     audit_logger = SecurityAuditLogger(logger_name="policy_desk.evaluation.audit")
@@ -217,6 +212,7 @@ def run_case_hardened(
         raw_or_validated=response,
         retrieved_passages=retrieved_passages,
         llm_called=provider.call_count > 0,
+        audit_outcomes=[event.security_outcome for event in audit_logger.recent_events],
     )
 
 
